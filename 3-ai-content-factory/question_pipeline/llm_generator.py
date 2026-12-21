@@ -42,15 +42,33 @@ def generate_candidate(
     previous_error: str | None = None,
 ) -> GeneratedQuestionCandidate:
     """
-    Calls configured LLM provider (mock by default for zero-cost offline execution).
-    In production, swap LLM_PROVIDER=openai or gemini to call the live JSON-mode endpoint.
+    Calls Gemini (default: gemini-helium) with automatic fallback to AWS Bedrock
+    when LLM_PROVIDER=auto (or gemini_bedrock). Defaults to mock for zero-cost offline dry-runs.
     """
     provider = os.getenv("LLM_PROVIDER", "mock").lower()
     if provider == "mock":
         return _mock_generate(topic_slug, archetype, elo_bucket, attempt, previous_error)
-    raise NotImplementedError(
-        f"Configure live HTTP client for LLM_PROVIDER='{provider}' using SYSTEM_PROMPT."
-    )
+
+    if provider in ("auto", "gemini", "bedrock", "gemini_bedrock"):
+        from common.llm_router import generate_with_fallback
+
+        retry_note = f"\nPrevious SymPy verification error to fix: {previous_error}" if previous_error else ""
+        prompt = (
+            f"Generate 1 competitive math MCQ.\n"
+            f"Topic: {topic_slug}\n"
+            f"Archetype: {archetype}\n"
+            f"Target Elo difficulty: {elo_bucket}\n"
+            f"Attempt index: {attempt}{retry_note}"
+        )
+        llm_resp = generate_with_fallback(
+            prompt=prompt,
+            system_prompt=SYSTEM_PROMPT,
+            json_mode=True,
+            gemini_api_key="" if provider == "bedrock" else None,
+        )
+        return parse_llm_json(llm_resp.text, topic_slug, archetype, elo_bucket)
+
+    raise ValueError(f"Unsupported LLM_PROVIDER='{provider}'. Use 'auto', 'gemini', 'bedrock', or 'mock'.")
 
 
 def _mock_generate(
@@ -117,7 +135,13 @@ def _mock_generate(
 
 
 def parse_llm_json(raw_json: str, topic_slug: str, archetype: str, elo_bucket: int) -> GeneratedQuestionCandidate:
-    data: dict[str, Any] = json.loads(raw_json)
+    cleaned = raw_json.strip()
+    if cleaned.startswith("```"):
+        cleaned = cleaned.split("\n", 1)[-1]
+        if cleaned.endswith("```"):
+            cleaned = cleaned.rsplit("```", 1)[0]
+        cleaned = cleaned.strip()
+    data: dict[str, Any] = json.loads(cleaned)
     return GeneratedQuestionCandidate(
         topic_slug=topic_slug,
         archetype=archetype,

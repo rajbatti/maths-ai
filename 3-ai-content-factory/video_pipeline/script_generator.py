@@ -6,6 +6,8 @@ broken into 4 timed visual beats: Hook (0-5s), Setup (5-15s), Derivation/Shortcu
 
 from __future__ import annotations
 
+import json
+import os
 from dataclasses import dataclass
 
 TARGET_MIN_WORDS = 125
@@ -33,6 +35,48 @@ class VideoScript:
 
 
 def generate_script(topic_slug: str, slot_number: int) -> VideoScript:
+    provider = os.getenv("LLM_PROVIDER", "mock").lower()
+    if provider in ("auto", "gemini", "bedrock", "gemini_bedrock"):
+        from common.llm_router import generate_with_fallback
+
+        topic_label = topic_slug.replace("-", " ").title()
+        sys_prompt = (
+            "Write a tight 125-140 word voiceover script for a 55-second vertical math reel. "
+            "Return STRICT JSON with key 'beats' containing 4 objects: "
+            "{name, start_sec, end_sec, narration} covering Hook (0-5s), Setup (5-15s), "
+            "Visual Derivation & Shortcut (15-45s), Final Takeaway (45-56s)."
+        )
+        llm_resp = generate_with_fallback(
+            prompt=f"Topic: {topic_label}. Slot {slot_number} (1=Concept, 2=Shortcut, 3=Solved Basic, 4=Trap).",
+            system_prompt=sys_prompt,
+            json_mode=True,
+            gemini_api_key="" if provider == "bedrock" else None,
+        )
+        raw = llm_resp.text.strip()
+        if raw.startswith("```"):
+            raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+        data = json.loads(raw)
+        beats = [
+            VisualBeat(
+                name=str(b["name"]),
+                start_sec=float(b["start_sec"]),
+                end_sec=float(b["end_sec"]),
+                narration=str(b["narration"]),
+            )
+            for b in data["beats"]
+        ]
+        full_text = " ".join(b.narration for b in beats)
+        words = len(full_text.split())
+        return VideoScript(
+            topic_slug=topic_slug,
+            slot_number=slot_number,
+            title=f"{topic_label} — Slot {slot_number}",
+            beats=beats,
+            full_text=full_text,
+            word_count=words,
+            estimated_duration_sec=round((words / WORDS_PER_MINUTE) * 60.0, 1),
+        )
+
     topic_label = topic_slug.replace("-", " ").title()
     beats = [
         VisualBeat(

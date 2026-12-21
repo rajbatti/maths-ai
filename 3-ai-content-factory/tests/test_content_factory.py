@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from common.llm_router import generate_with_fallback
 from question_pipeline.deduplicator import compute_embedding, is_duplicate
 from question_pipeline.gap_analyzer import find_content_gaps
 from question_pipeline.pipeline import run_question_pipeline
@@ -66,6 +67,52 @@ class TestContentFactory(unittest.TestCase):
             )
             self.assertEqual(out["rendered_count"], 1)
             self.assertEqual(out["failed_count"], 0)
+
+    def test_llm_router_uses_gemini_then_falls_back_to_bedrock_on_429(self):
+        calls = []
+
+        def fake_gemini_ok(**kwargs):
+            calls.append(("gemini", kwargs["model"]))
+            return '{"ok": true}'
+
+        def fake_bedrock(**kwargs):
+            calls.append(("bedrock", kwargs["model_id"]))
+            return '{"ok": "fallback"}'
+
+        r1 = generate_with_fallback(
+            prompt="test",
+            system_prompt="sys",
+            gemini_api_key="dummy-key",
+            gemini_caller=fake_gemini_ok,
+            bedrock_caller=fake_bedrock,
+        )
+        self.assertEqual(r1.provider, "gemini")
+        self.assertEqual(r1.model, "gemini-helium")
+        self.assertEqual(calls, [("gemini", "gemini-helium")])
+
+        def fake_gemini_429(**kwargs):
+            raise RuntimeError("Gemini HTTP 429: RESOURCE_EXHAUSTED quota exceeded")
+
+        r2 = generate_with_fallback(
+            prompt="test",
+            system_prompt="sys",
+            gemini_api_key="dummy-key",
+            gemini_caller=fake_gemini_429,
+            bedrock_caller=fake_bedrock,
+        )
+        self.assertEqual(r2.provider, "bedrock")
+        self.assertIn("429", r2.fallback_reason or "")
+        self.assertEqual(r2.text, '{"ok": "fallback"}')
+
+        r3 = generate_with_fallback(
+            prompt="test",
+            system_prompt="sys",
+            gemini_api_key="",
+            gemini_caller=fake_gemini_ok,
+            bedrock_caller=fake_bedrock,
+        )
+        self.assertEqual(r3.provider, "bedrock")
+        self.assertIn("not found", r3.fallback_reason or "")
 
 
 if __name__ == "__main__":
