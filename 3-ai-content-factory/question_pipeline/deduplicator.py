@@ -1,24 +1,44 @@
 """
 Stage 4: Semantic Deduplication (Section 5.1).
-Computes lightweight vector embeddings and rejects questions with cosine similarity > 0.88
-against existing questions in the same topic (pgvector-compatible in production).
+Computes vector embeddings (AWS Bedrock Titan Text Embeddings V2 1024-dim in production,
+or deterministic local hashing embeddings for offline dry-runs/tests) and rejects questions
+with cosine similarity > 0.88 against existing questions in the same topic.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 import math
+import os
 import re
 
 SIMILARITY_THRESHOLD = 0.88
 EMBEDDING_DIM = 64
+TITAN_MODEL_ID = "amazon.titan-embed-text-v2:0"
+TITAN_DIM = 1024
+
+
+def compute_bedrock_embedding(text: str, dimensions: int = TITAN_DIM, region: str | None = None) -> list[float]:
+    """Calls Amazon Bedrock Titan Text Embeddings V2 (supports 256, 512, or 1024 dims)."""
+    import boto3
+
+    client = boto3.client("bedrock-runtime", region_name=region or os.getenv("BEDROCK_REGION", "ap-south-1"))
+    resp = client.invoke_model(
+        modelId=os.getenv("EMBEDDING_MODEL_ID", TITAN_MODEL_ID),
+        contentType="application/json",
+        accept="application/json",
+        body=json.dumps({"inputText": text, "dimensions": dimensions, "normalize": True}),
+    )
+    payload = json.loads(resp["body"].read())
+    return [float(x) for x in payload["embedding"]]
 
 
 def compute_embedding(text: str, dim: int = EMBEDDING_DIM) -> list[float]:
-    """
-    Deterministic lightweight hashing embedding for local/offline deduplication.
-    Replace with text-embedding-3-small / Gemini text-embedding-004 (768-dim) in production.
-    """
+    """Uses Bedrock Titan V2 when EMBEDDING_PROVIDER=bedrock, else deterministic local hashing vector."""
+    if os.getenv("EMBEDDING_PROVIDER", "local").lower() == "bedrock":
+        return compute_bedrock_embedding(text, dimensions=TITAN_DIM)
+
     tokens = re.findall(r"[a-z0-9]+", text.lower())
     vec = [0.0] * dim
     if not tokens:

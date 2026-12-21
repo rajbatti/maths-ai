@@ -121,6 +121,8 @@ def submit_quiz(req: SubmitQuizRequest) -> SubmitQuizResponse:
 
     store.mark_seen(req.user_id, req.question_id)
     newly_unlocked = reconcile_topic_statuses(store.topics, states)
+    store.save_user_topic_states(req.user_id, states, {req.topic_slug, *newly_unlocked})
+    store.save_question_elo(req.question_id, elo_res.question_elo_after)
     prescription = evaluate_user_state(st["accuracy_ema"], st["avg_speed_ratio"])
 
     # Automatically emit telemetry event into Redis Streams / buffer

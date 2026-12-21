@@ -1,32 +1,63 @@
 """
 Telemetry Event Stream Consumer (Section 7.1).
 Consumes lightweight JSON events from Redis Streams and persists batches
-into BigQuery / ClickHouse (or local JSONL sink for dev).
+into S3 JSONL (for Amazon Athena) or local JSONL sink for dev.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 
 class TelemetryWarehouseSink:
-    def __init__(self, backend: str = "local_jsonl", output_path: str | None = None) -> None:
-        self.backend = backend
+    def __init__(
+        self,
+        backend: str | None = None,
+        output_path: str | None = None,
+        s3_bucket: str | None = None,
+        aws_region: str | None = None,
+    ) -> None:
+        self.backend = backend or os.getenv("WAREHOUSE_BACKEND", "local_jsonl")
         self.output_path = Path(output_path or os.getenv("LOCAL_EVENTS_PATH", "./data/telemetry_events.jsonl"))
+        self.s3_bucket = s3_bucket or os.getenv("S3_VIDEO_BUCKET", "")
+        self.aws_region = aws_region or os.getenv("AWS_REGION", "ap-south-1")
 
     def write_batch(self, events: list[dict[str, Any]]) -> int:
         if not events:
             return 0
+        payload = "\n".join(json.dumps(evt, default=str) for evt in events) + "\n"
+
         if self.backend == "local_jsonl":
             self.output_path.parent.mkdir(parents=True, exist_ok=True)
             with self.output_path.open("a", encoding="utf-8") as fh:
-                for evt in events:
-                    fh.write(json.dumps(evt, default=str) + "\n")
+                fh.write(payload)
             return len(events)
-        raise NotImplementedError(f"Configure warehouse client for backend='{self.backend}'.")
+
+        if self.backend == "s3":
+            if not self.s3_bucket:
+                raise ValueError("S3_VIDEO_BUCKET is required when WAREHOUSE_BACKEND=s3")
+            import boto3
+
+            now = datetime.now(timezone.utc)
+            key = (
+                f"telemetry/dt={now.strftime('%Y-%m-%d')}/"
+                f"batch_{now.strftime('%H%M%S')}_{uuid.uuid4().hex[:8]}.jsonl"
+            )
+            s3 = boto3.client("s3", region_name=self.aws_region)
+            s3.put_object(
+                Bucket=self.s3_bucket,
+                Key=key,
+                Body=payload.encode("utf-8"),
+                ContentType="application/x-ndjson",
+            )
+            return len(events)
+
+        raise NotImplementedError(f"Unsupported warehouse backend='{self.backend}'.")
 
     def read_all(self) -> list[dict[str, Any]]:
         if not self.output_path.exists():

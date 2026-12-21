@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS questions (
     sympy_code      TEXT NOT NULL, -- Audit trail of SymPy verification script
     elo_difficulty  FLOAT NOT NULL DEFAULT 1100.0, -- Continuously recalibrated by Loop 2
     target_time_sec INT NOT NULL DEFAULT 45,
-    embedding       VECTOR(768),                   -- For pgvector cosine deduplication (>0.88 rejected)
+    embedding       VECTOR(1024),                  -- Titan Embed V2 (1024-dim) for cosine deduplication (>0.88 rejected)
     status          VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'
                     CHECK (status IN ('ACTIVE', 'FLAGGED', 'RETIRED')),
     created_at      TIMESTAMP NOT NULL DEFAULT NOW()

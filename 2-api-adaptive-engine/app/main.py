@@ -34,6 +34,7 @@ def health() -> dict:
     return {
         "status": "ok",
         "system": "2-api-adaptive-engine",
+        "db_backend": store.db_backend,
         "topics_loaded": len(store.topics),
         "questions_loaded": len(store.questions),
         "redis_connected": store.redis_client is not None,

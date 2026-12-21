@@ -52,7 +52,7 @@ if [[ ! -f "${APP_DIR}/.env.prod" ]]; then
 POSTGRES_USER=mathsai
 POSTGRES_PASSWORD=${PG_PASS}
 POSTGRES_DB=mathsai
-DEV_IN_MEMORY=true
+DEV_IN_MEMORY=false
 CORS_ORIGINS=*
 AWS_REGION=${AWS_REGION}
 S3_VIDEO_BUCKET=${S3_VIDEO_BUCKET}
@@ -82,6 +82,7 @@ EOF
 chmod 644 /etc/cron.d/mathsai
 systemctl restart cron || true
 
-# 7. Launch production stack
+# 7. Launch production stack & seed PostgreSQL idempotently
 cd "${APP_DIR}"
 docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
+docker exec mathsai-api python3 db/seed_db.py || true

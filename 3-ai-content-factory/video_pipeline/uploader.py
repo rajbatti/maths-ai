@@ -1,9 +1,11 @@
-"""Step 6: Cloudflare R2 / GCS Upload & Catalog Registration (Section 6.1)."""
+"""Step 6: Amazon S3 Upload & Catalog Registration (Section 6.1)."""
 
 from __future__ import annotations
 
+import mimetypes
 import os
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from video_pipeline.script_generator import VideoScript
@@ -18,6 +20,7 @@ class UploadResult:
     captions_url: str
     duration_sec: float
     status: str
+    files_uploaded: int = 0
 
 
 def upload_and_register(
@@ -27,13 +30,50 @@ def upload_and_register(
     dry_run: bool = True,
 ) -> UploadResult:
     cdn_base = os.getenv("CDN_BASE_URL", "https://cdn.mathsai.local").rstrip("/")
-    hls_url = f"{cdn_base}/videos/{script.topic_slug}/slot-{script.slot_number}/master.m3u8"
-    captions_url = f"{cdn_base}/videos/{script.topic_slug}/slot-{script.slot_number}/captions.vtt"
+    prefix = f"videos/{script.topic_slug}/slot-{script.slot_number}"
+    hls_url = f"{cdn_base}/{prefix}/master.m3u8"
+    captions_url = f"{cdn_base}/{prefix}/captions.vtt"
+    uploaded = 0
 
     if not dry_run:
-        # Production hook: upload HLS directory to Cloudflare R2 (zero egress) via boto3 S3 API.
-        bucket = os.getenv("R2_BUCKET", "mathsai-videos")
-        _ = (bucket, manifest_path, vtt_path)
+        import boto3
+
+        bucket = os.getenv("S3_VIDEO_BUCKET", "")
+        region = os.getenv("AWS_REGION", "ap-south-1")
+        if not bucket:
+            raise ValueError("S3_VIDEO_BUCKET is required when dry_run=False")
+
+        s3 = boto3.client("s3", region_name=region)
+        work_dir = Path(manifest_path).parent
+        for file_path in work_dir.iterdir():
+            if not file_path.is_file():
+                continue
+            if file_path.suffix not in (".m3u8", ".ts", ".vtt", ".mp4"):
+                continue
+            content_type = {
+                ".m3u8": "application/vnd.apple.mpegurl",
+                ".ts": "video/mp2t",
+                ".vtt": "text/vtt",
+                ".mp4": "video/mp4",
+            }.get(file_path.suffix) or mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
+            s3.upload_file(
+                Filename=str(file_path),
+                Bucket=bucket,
+                Key=f"{prefix}/{file_path.name}",
+                ExtraArgs={"ContentType": content_type},
+            )
+            uploaded += 1
+
+        # Upload captions explicitly if stored outside manifest folder
+        vtt_file = Path(vtt_path)
+        if vtt_file.exists() and vtt_file.parent != work_dir:
+            s3.upload_file(
+                Filename=str(vtt_file),
+                Bucket=bucket,
+                Key=f"{prefix}/captions.vtt",
+                ExtraArgs={"ContentType": "text/vtt"},
+            )
+            uploaded += 1
 
     return UploadResult(
         video_id=f"vid-{script.topic_slug}-{script.slot_number}",
@@ -43,6 +83,7 @@ def upload_and_register(
         captions_url=captions_url,
         duration_sec=script.estimated_duration_sec,
         status="ACTIVE",
+        files_uploaded=uploaded,
     )
 
 
@@ -57,4 +98,5 @@ def to_catalog_record(upload: UploadResult, script: VideoScript) -> dict[str, An
         "duration_sec": upload.duration_sec,
         "script_text": script.full_text,
         "status": upload.status,
+        "files_uploaded": upload.files_uploaded,
     }
