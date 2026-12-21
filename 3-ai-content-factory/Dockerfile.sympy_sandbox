@@ -1,0 +1,12 @@
+# Isolated, network-disabled SymPy verification container (Section 5.1 Stage 3)
+FROM python:3.12-slim
+
+RUN useradd --create-home --shell /bin/false sandbox && \
+    pip install --no-cache-dir sympy==1.13.3
+
+USER sandbox
+WORKDIR /home/sandbox
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
+
+ENTRYPOINT ["python3", "-I", "-c"]

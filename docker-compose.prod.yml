@@ -1,0 +1,96 @@
+# Production Docker Compose for EC2 t4g.small (ARM64, 2 vCPU / 2 GB RAM + 2 GB swap)
+# Stays well within the $200 / 6-month AWS credit plan.
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: mathsai-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-mathsai}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
+      POSTGRES_DB: ${POSTGRES_DB:-mathsai}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./2-api-adaptive-engine/db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=256MB"
+      - "-c"
+      - "work_mem=8MB"
+      - "-c"
+      - "max_connections=60"
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-mathsai}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: mathsai-redis
+    restart: unless-stopped
+    command:
+      - "redis-server"
+      - "--appendonly"
+      - "yes"
+      - "--maxmemory"
+      - "128mb"
+      - "--maxmemory-policy"
+      - "allkeys-lru"
+    volumes:
+      - redisdata:/data
+    mem_limit: 192m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  api:
+    build:
+      context: ./2-api-adaptive-engine
+    container_name: mathsai-api
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-mathsai}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-mathsai}
+      REDIS_URL: redis://redis:6379/0
+      DEV_IN_MEMORY: ${DEV_IN_MEMORY:-true}
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      AWS_REGION: ${AWS_REGION:-ap-south-1}
+      CDN_BASE_URL: ${CDN_BASE_URL:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    mem_limit: 384m
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: mathsai-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./infra/aws/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+    mem_limit: 128m
+
+volumes:
+  pgdata:
+  redisdata:
+  caddy_data:
+  caddy_config:

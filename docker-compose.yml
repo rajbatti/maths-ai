@@ -1,0 +1,66 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: mathsai-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-mathsai}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mathsai_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-mathsai}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./2-api-adaptive-engine/db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-mathsai}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: mathsai-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  api:
+    build:
+      context: ./2-api-adaptive-engine
+    container_name: mathsai-api
+    environment:
+      DATABASE_URL: postgresql://mathsai:mathsai_dev@postgres:5432/mathsai
+      REDIS_URL: redis://redis:6379/0
+      DEV_IN_MEMORY: "false"
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  analytics:
+    build:
+      context: ./4-analytics-engine
+    container_name: mathsai-analytics
+    environment:
+      DATABASE_URL: postgresql://mathsai:mathsai_dev@postgres:5432/mathsai
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: ["python3", "-m", "jobs.run_analytics", "--job", "consumer"]
+
+volumes:
+  pgdata:
+  redisdata:

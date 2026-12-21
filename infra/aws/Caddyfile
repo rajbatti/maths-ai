@@ -1,0 +1,13 @@
+# Default HTTP proxy for direct EC2 IP access (free, zero ALB cost).
+# Once you point a domain (e.g. api.yourdomain.com) to this EC2 IP, replace `:80`
+# with `api.yourdomain.com` and Caddy will provision Let's Encrypt HTTPS automatically.
+:80 {
+    encode gzip
+    reverse_proxy api:8000
+
+    header {
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+}
