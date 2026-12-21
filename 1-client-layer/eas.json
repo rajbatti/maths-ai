@@ -10,7 +10,7 @@
     "preview": {
       "distribution": "internal",
       "env": {
-        "EXPO_PUBLIC_API_URL": "http://REPLACE_WITH_EC2_OR_DOMAIN"
+        "EXPO_PUBLIC_API_URL": "http://13.233.22.175"
       }
     },
     "production": {
