@@ -98,38 +98,93 @@ export function DailyFeedScreen({
     );
   };
 
-  return (
-    <View style={styles.container}>
-      <View style={styles.mixBar}>
-        <Text style={styles.mixLabel}>
-          Mix: {feed.mix_breakdown.ROADMAP ?? 0} Roadmap · {feed.mix_breakdown.SPACED_REPETITION ?? 0} FSRS ·{' '}
-          {feed.mix_breakdown.REMEDIATION ?? 0} Drills · {feed.mix_breakdown.PREFERENCE ?? 0} Pref
-        </Text>
+  const rm = feed.mix_breakdown.ROADMAP ?? 0;
+  const sr = feed.mix_breakdown.SPACED_REPETITION ?? 0;
+  const rem = feed.mix_breakdown.REMEDIATION ?? 0;
+  const pref = feed.mix_breakdown.PREFERENCE ?? 0;
+  const total = Math.max(1, rm + sr + rem + pref);
+
+  const headerComponent = (
+    <View style={styles.mixCard}>
+      <View style={styles.mixTopRow}>
+        <Text style={styles.mixTitle}>Today&apos;s Adaptive Mix</Text>
+        <View style={styles.countChip}>
+          <Text style={styles.countText}>{feed.items.length} cards</Text>
+        </View>
       </View>
-      <FlatList
-        data={feed.items}
-        keyExtractor={(item) => item.card_id}
-        renderItem={renderCard}
-        contentContainerStyle={styles.listContent}
-        showsVerticalScrollIndicator={false}
-      />
+
+      {/* Color-coded 40/30/20/10 visual bar */}
+      <View style={styles.segmentBar}>
+        <View style={[styles.seg, { flex: rm / total, backgroundColor: colors.primary }]} />
+        <View style={[styles.seg, { flex: sr / total, backgroundColor: colors.success }]} />
+        <View style={[styles.seg, { flex: rem / total, backgroundColor: colors.accent }]} />
+        <View style={[styles.seg, { flex: pref / total, backgroundColor: colors.purple }]} />
+      </View>
+
+      <View style={styles.legendRow}>
+        <View style={styles.legendItem}>
+          <View style={[styles.dot, { backgroundColor: colors.primary }]} />
+          <Text style={styles.legendText}>{rm} Path</Text>
+        </View>
+        <View style={styles.legendItem}>
+          <View style={[styles.dot, { backgroundColor: colors.success }]} />
+          <Text style={styles.legendText}>{sr} Review</Text>
+        </View>
+        <View style={styles.legendItem}>
+          <View style={[styles.dot, { backgroundColor: colors.accent }]} />
+          <Text style={styles.legendText}>{rem} Drill</Text>
+        </View>
+        <View style={styles.legendItem}>
+          <View style={[styles.dot, { backgroundColor: colors.purple }]} />
+          <Text style={styles.legendText}>{pref} Boost</Text>
+        </View>
+      </View>
     </View>
+  );
+
+  return (
+    <FlatList
+      style={styles.container}
+      data={feed.items}
+      keyExtractor={(item) => item.card_id}
+      renderItem={renderCard}
+      ListHeaderComponent={headerComponent}
+      contentContainerStyle={styles.listContent}
+      showsVerticalScrollIndicator={false}
+    />
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.bg },
-  mixBar: {
-    marginHorizontal: spacing.lg,
-    marginTop: spacing.md,
+  listContent: { padding: spacing.lg, gap: spacing.lg, paddingBottom: 28 },
+  mixCard: {
     backgroundColor: colors.surface,
-    borderRadius: radius.pill,
+    borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.border,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-    alignItems: 'center',
+    padding: spacing.md,
+    gap: spacing.sm,
   },
-  mixLabel: { color: colors.textMuted, fontSize: 11, fontWeight: '700' },
-  listContent: { padding: spacing.lg, gap: spacing.lg, paddingBottom: 40 },
+  mixTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  mixTitle: { color: colors.text, fontSize: 14, fontWeight: '900' },
+  countChip: {
+    backgroundColor: colors.primarySoft,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+  },
+  countText: { color: colors.primary, fontSize: 10, fontWeight: '800' },
+  segmentBar: {
+    flexDirection: 'row',
+    height: 7,
+    borderRadius: 4,
+    overflow: 'hidden',
+    gap: 2,
+  },
+  seg: { height: '100%', borderRadius: 3 },
+  legendRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  dot: { width: 7, height: 7, borderRadius: 4 },
+  legendText: { color: colors.textMuted, fontSize: 11, fontWeight: '700' },
 });

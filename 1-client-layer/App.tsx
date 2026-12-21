@@ -13,7 +13,7 @@ import {
   readCachedDailyMix,
   syncTelemetryNow,
 } from './src/services/syncQueue';
-import { colors, radius, spacing } from './src/theme/tokens';
+import { colors, radius, shadows, spacing } from './src/theme/tokens';
 import { DailyFeedResponse, RoadmapResponse } from './src/types/models';
 
 const USER_ID = 'usr_demo';
@@ -25,7 +25,9 @@ export default function App() {
   const [feed, setFeed] = useState<DailyFeedResponse>(OFFLINE_DAILY_FEED);
   const [isOffline, setIsOffline] = useState(true);
   const [elo, setElo] = useState(1000);
+  const [streak, setStreak] = useState(7);
   const [queuedCount, setQueuedCount] = useState(0);
+  const [syncLabel, setSyncLabel] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     const cached = readCachedDailyMix();
@@ -49,6 +51,8 @@ export default function App() {
   const handleSyncPress = async () => {
     const res = await syncTelemetryNow();
     setQueuedCount(res.remaining);
+    setSyncLabel(res.flushed > 0 ? `Synced ${res.flushed}` : 'All synced');
+    setTimeout(() => setSyncLabel(null), 1800);
   };
 
   return (
@@ -56,19 +60,39 @@ export default function App() {
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
         <StatusBar style="light" />
 
+        {/* Stylish top header with brand mark & live gamified pills */}
         <View style={styles.header}>
-          <View>
-            <Text style={styles.brand}>MathsAI</Text>
-            <Text style={styles.subtitle}>Competitive Math Engine</Text>
-          </View>
-          <View style={styles.headerPills}>
-            <View style={styles.eloPill}>
-              <Ionicons name="trending-up" size={14} color={colors.accent} />
-              <Text style={styles.eloText}>{elo} Elo</Text>
+          <View style={styles.brandRow}>
+            <View style={styles.logoBadge}>
+              <Ionicons name="infinite" size={20} color={colors.bg} />
             </View>
-            <TouchableOpacity style={styles.syncPill} onPress={handleSyncPress}>
-              <Ionicons name="cloud-upload-outline" size={14} color={colors.primary} />
-              <Text style={styles.syncText}>{queuedCount}</Text>
+            <View>
+              <View style={styles.brandTitleRow}>
+                <Text style={styles.brand}>MathsAI</Text>
+                <View style={[styles.liveDot, isOffline ? styles.dotOffline : styles.dotLive]} />
+              </View>
+              <Text style={styles.subtitle}>
+                {syncLabel ?? (isOffline ? 'Offline Mode · Cached' : 'Live Adaptive Engine')}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.statsRow}>
+            <View style={styles.streakPill}>
+              <Ionicons name="flame" size={14} color={colors.warning} />
+              <Text style={styles.streakText}>{streak}d</Text>
+            </View>
+            <View style={styles.eloPill}>
+              <Ionicons name="flash" size={13} color={colors.accent} />
+              <Text style={styles.eloText}>{elo}</Text>
+            </View>
+            <TouchableOpacity style={styles.syncPill} onPress={handleSyncPress} activeOpacity={0.8}>
+              <Ionicons
+                name={queuedCount > 0 ? 'cloud-upload' : 'cloud-done-outline'}
+                size={15}
+                color={queuedCount > 0 ? colors.primary : colors.textMuted}
+              />
+              {queuedCount > 0 ? <Text style={styles.syncCount}>{queuedCount}</Text> : null}
             </TouchableOpacity>
           </View>
         </View>
@@ -79,7 +103,10 @@ export default function App() {
               feed={feed}
               userId={USER_ID}
               onTelemetryQueued={() => setQueuedCount(getQueuedTelemetryCount())}
-              onEloUpdated={(newElo) => setElo(Math.round(newElo))}
+              onEloUpdated={(newElo) => {
+                setElo(Math.round(newElo));
+                setStreak((s) => s);
+              }}
             />
           ) : (
             <RoadmapScreen
@@ -90,34 +117,39 @@ export default function App() {
           )}
         </View>
 
-        <View style={styles.tabBar}>
-          <TouchableOpacity
-            style={[styles.tabBtn, tab === 'FEED' && styles.tabBtnActive]}
-            onPress={() => setTab('FEED')}
-          >
-            <Ionicons
-              name={tab === 'FEED' ? 'flame' : 'flame-outline'}
-              size={22}
-              color={tab === 'FEED' ? colors.primary : colors.textMuted}
-            />
-            <Text style={[styles.tabLabel, tab === 'FEED' && styles.tabLabelActive]}>
-              Daily AI Feed
-            </Text>
-          </TouchableOpacity>
+        {/* Floating pill-style bottom navigation bar */}
+        <View style={styles.tabBarWrap}>
+          <View style={styles.tabBar}>
+            <TouchableOpacity
+              style={[styles.tabBtn, tab === 'FEED' && styles.tabBtnActive]}
+              onPress={() => setTab('FEED')}
+              activeOpacity={0.85}
+            >
+              <Ionicons
+                name={tab === 'FEED' ? 'sparkles' : 'sparkles-outline'}
+                size={19}
+                color={tab === 'FEED' ? colors.bg : colors.textMuted}
+              />
+              <Text style={[styles.tabLabel, tab === 'FEED' && styles.tabLabelActive]}>
+                Daily Feed
+              </Text>
+            </TouchableOpacity>
 
-          <TouchableOpacity
-            style={[styles.tabBtn, tab === 'ROADMAP' && styles.tabBtnActive]}
-            onPress={() => setTab('ROADMAP')}
-          >
-            <Ionicons
-              name={tab === 'ROADMAP' ? 'git-network' : 'git-network-outline'}
-              size={22}
-              color={tab === 'ROADMAP' ? colors.primary : colors.textMuted}
-            />
-            <Text style={[styles.tabLabel, tab === 'ROADMAP' && styles.tabLabelActive]}>
-              Roadmap DAG
-            </Text>
-          </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.tabBtn, tab === 'ROADMAP' && styles.tabBtnActive]}
+              onPress={() => setTab('ROADMAP')}
+              activeOpacity={0.85}
+            >
+              <Ionicons
+                name={tab === 'ROADMAP' ? 'git-network' : 'git-network-outline'}
+                size={19}
+                color={tab === 'ROADMAP' ? colors.bg : colors.textMuted}
+              />
+              <Text style={[styles.tabLabel, tab === 'ROADMAP' && styles.tabLabelActive]}>
+                Roadmap
+              </Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </SafeAreaView>
     </SafeAreaProvider>
@@ -134,18 +166,45 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
+    backgroundColor: colors.bgAlt,
   },
-  brand: { color: colors.text, fontSize: 20, fontWeight: '900', letterSpacing: 0.3 },
-  subtitle: { color: colors.textMuted, fontSize: 11, fontWeight: '600' },
-  headerPills: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  logoBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...shadows.glowCyan,
+  },
+  brandTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  brand: { color: colors.text, fontSize: 19, fontWeight: '900', letterSpacing: 0.2 },
+  liveDot: { width: 7, height: 7, borderRadius: 4 },
+  dotLive: { backgroundColor: colors.success },
+  dotOffline: { backgroundColor: colors.warning },
+  subtitle: { color: colors.textMuted, fontSize: 11, fontWeight: '600', marginTop: 1 },
+  statsRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  streakPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: colors.warningSoft,
+    borderColor: 'rgba(251,146,60,0.35)',
+    borderWidth: 1,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+  },
+  streakText: { color: colors.warning, fontWeight: '800', fontSize: 12 },
   eloPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
+    gap: 3,
+    backgroundColor: colors.accentSoft,
+    borderColor: 'rgba(251,191,36,0.35)',
     borderWidth: 1,
-    paddingHorizontal: 10,
+    paddingHorizontal: 9,
     paddingVertical: 5,
     borderRadius: radius.pill,
   },
@@ -158,29 +217,40 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderWidth: 1,
     paddingHorizontal: 9,
-    paddingVertical: 5,
+    paddingVertical: 6,
     borderRadius: radius.pill,
   },
-  syncText: { color: colors.primary, fontWeight: '800', fontSize: 12 },
+  syncCount: { color: colors.primary, fontWeight: '800', fontSize: 11 },
   body: { flex: 1 },
+  tabBarWrap: {
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.sm,
+    backgroundColor: colors.bg,
+  },
   tabBar: {
     flexDirection: 'row',
     backgroundColor: colors.surface,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    gap: spacing.md,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    padding: 4,
+    gap: 4,
+    ...shadows.card,
   },
   tabBtn: {
     flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
-    paddingVertical: 6,
-    borderRadius: radius.md,
+    gap: 7,
+    paddingVertical: 11,
+    borderRadius: radius.pill,
   },
-  tabBtnActive: { backgroundColor: colors.surfaceElevated },
-  tabLabel: { color: colors.textMuted, fontSize: 11, fontWeight: '700' },
-  tabLabelActive: { color: colors.primary },
+  tabBtnActive: {
+    backgroundColor: colors.primary,
+    ...shadows.glowCyan,
+  },
+  tabLabel: { color: colors.textMuted, fontSize: 13, fontWeight: '800', letterSpacing: 0.2 },
+  tabLabelActive: { color: colors.bg },
 });

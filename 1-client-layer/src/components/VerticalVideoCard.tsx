@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Animated, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, radius, spacing } from '../theme/tokens';
+import { colors, radius, shadows, spacing } from '../theme/tokens';
 
 interface VerticalVideoCardProps {
   title: string;
@@ -18,15 +18,10 @@ interface VerticalVideoCardProps {
 const BEATS = [
   { label: 'Hook', range: '0–5s', pct: 0.1 },
   { label: 'Setup', range: '5–15s', pct: 0.28 },
-  { label: 'Visual Derivation', range: '15–45s', pct: 0.8 },
-  { label: 'Takeaway', range: '45–58s', pct: 1.0 },
+  { label: 'Shortcut', range: '15–45s', pct: 0.8 },
+  { label: 'Rule', range: '45–58s', pct: 1.0 },
 ];
 
-/**
- * 9:16 Vertical Micro-Video Card (Section 2.1 & 6.1).
- * Pre-configured for HLS playback (`expo-av` / `expo-video` ExoPlayer on Android, AVPlayer on iOS)
- * with simulated beat progression when running offline without CDN streams.
- */
 export function VerticalVideoCard({
   title,
   topicSlug,
@@ -41,7 +36,25 @@ export function VerticalVideoCard({
   const [playing, setPlaying] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [rewatches, setRewatches] = useState(0);
+  const [liked, setLiked] = useState(false);
+  const [saved, setSaved] = useState(false);
   const reportedRef = useRef(false);
+  const pulseAnim = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, { toValue: 1.12, duration: 900, useNativeDriver: true }),
+        Animated.timing(pulseAnim, { toValue: 1.0, duration: 900, useNativeDriver: true }),
+      ])
+    );
+    if (!playing) {
+      loop.start();
+    } else {
+      pulseAnim.setValue(1);
+    }
+    return () => loop.stop();
+  }, [playing, pulseAnim]);
 
   useEffect(() => {
     if (!playing) return;
@@ -63,8 +76,11 @@ export function VerticalVideoCard({
   }, [playing, durationSec, rewatches, onTelemetry]);
 
   const pct = Math.min(100, Math.round((elapsed / Math.max(durationSec, 1)) * 100));
-  const activeBeat =
-    BEATS.find((b) => pct / 100 <= b.pct) ?? BEATS[BEATS.length - 1];
+  const activeIdx = Math.max(
+    0,
+    BEATS.findIndex((b) => pct / 100 <= b.pct)
+  );
+  const activeBeat = BEATS[activeIdx] ?? BEATS[BEATS.length - 1];
 
   const handleTogglePlay = () => {
     if (elapsed >= durationSec) {
@@ -81,42 +97,144 @@ export function VerticalVideoCard({
   };
 
   return (
-    <View style={styles.card}>
-      <View style={styles.headerRow}>
-        <View style={[styles.badge, isShortcut ? styles.badgeWarning : styles.badgePrimary]}>
-          <Ionicons name={isShortcut ? 'flash' : 'play-circle'} size={14} color={colors.bg} />
-          <Text style={styles.badgeText}>
-            {isShortcut ? 'SHORTCUT VIDEO' : `1-MIN MANIM · SLOT ${slotNumber}`}
-          </Text>
-        </View>
-        <Text style={styles.durationText}>{durationSec}s</Text>
-      </View>
-
-      {reason ? <Text style={styles.reasonText}>Triggered: {reason}</Text> : null}
-
+    <View style={[styles.card, isShortcut && styles.cardShortcut]}>
       <View style={styles.stage}>
-        <Text style={styles.topicLabel}>{topicSlug.replace(/-/g, ' ').toUpperCase()}</Text>
-        <Text style={styles.title}>{title}</Text>
-        <Text style={styles.hookText}>
-          {hook ?? 'Visual 9:16 derivation with synced voiceover & exam shortcut.'}
-        </Text>
+        {/* Ambient decorative glow orbs (pure RN — zero extra deps) */}
+        <View style={[styles.orbTop, isShortcut ? styles.orbAmber : styles.orbCyan]} />
+        <View style={[styles.orbBottom, isShortcut ? styles.orbCyan : styles.orbPurple]} />
 
-        <TouchableOpacity style={styles.playButton} onPress={handleTogglePlay} activeOpacity={0.85}>
-          <Ionicons name={playing ? 'pause' : elapsed >= durationSec ? 'refresh' : 'play'} size={34} color={colors.bg} />
-        </TouchableOpacity>
-
-        <View style={styles.beatRow}>
-          <Text style={styles.beatTag}>Beat: {activeBeat.label} ({activeBeat.range})</Text>
-          <Text style={styles.beatTag}>{pct}% watched</Text>
+        {/* Top overlay pills */}
+        <View style={styles.topOverlay}>
+          <View style={[styles.badge, isShortcut ? styles.badgeAmber : styles.badgeCyan]}>
+            <Ionicons name={isShortcut ? 'flash' : 'videocam'} size={12} color={colors.bg} />
+            <Text style={styles.badgeText}>
+              {isShortcut ? '10s SHORTCUT REEL' : `MANIM · LESSON ${slotNumber}`}
+            </Text>
+          </View>
+          <View style={styles.durationChip}>
+            <Ionicons name="time-outline" size={12} color={colors.textSecondary} />
+            <Text style={styles.durationText}>{durationSec - elapsed}s</Text>
+          </View>
         </View>
 
+        {reason ? (
+          <View style={styles.reasonChip}>
+            <Ionicons name="trending-up" size={12} color={colors.warning} />
+            <Text style={styles.reasonText}>Recommended · {reason}</Text>
+          </View>
+        ) : null}
+
+        {/* Center hero area + Reels-style right action rail */}
+        <View style={styles.centerRow}>
+          <View style={styles.centerContent}>
+            <Text style={[styles.topicTag, isShortcut && { color: colors.accent }]}>
+              {topicSlug.replace(/-/g, ' ').toUpperCase()}
+            </Text>
+            <Text style={styles.title}>{title}</Text>
+            <Text style={styles.hookText}>
+              {hook ?? 'Visual 9:16 derivation synced with voiceover and exam shortcut.'}
+            </Text>
+
+            <View style={styles.playWrap}>
+              {!playing ? (
+                <Animated.View
+                  style={[
+                    styles.pulseRing,
+                    isShortcut ? styles.ringAmber : styles.ringCyan,
+                    { transform: [{ scale: pulseAnim }] },
+                  ]}
+                />
+              ) : null}
+              <TouchableOpacity
+                style={[styles.playBtn, isShortcut ? styles.playAmber : styles.playCyan]}
+                onPress={handleTogglePlay}
+                activeOpacity={0.85}
+              >
+                <Ionicons
+                  name={playing ? 'pause' : elapsed >= durationSec ? 'refresh' : 'play'}
+                  size={30}
+                  color={colors.bg}
+                  style={!playing && elapsed < durationSec ? { marginLeft: 3 } : undefined}
+                />
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* TikTok/Reels style vertical action rail */}
+          <View style={styles.actionRail}>
+            <TouchableOpacity style={styles.railBtn} onPress={() => setLiked((v) => !v)}>
+              <Ionicons
+                name={liked ? 'heart' : 'heart-outline'}
+                size={22}
+                color={liked ? colors.danger : colors.textSecondary}
+              />
+              <Text style={styles.railLabel}>{liked ? 'Saved' : 'Like'}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.railBtn} onPress={() => setSaved((v) => !v)}>
+              <Ionicons
+                name={saved ? 'bookmark' : 'bookmark-outline'}
+                size={20}
+                color={saved ? colors.accent : colors.textSecondary}
+              />
+              <Text style={styles.railLabel}>Pin</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.railBtn}
+              onPress={() => {
+                setElapsed(0);
+                setRewatches((r) => r + 1);
+                setPlaying(true);
+              }}
+            >
+              <Ionicons name="repeat" size={20} color={colors.textSecondary} />
+              <Text style={styles.railLabel}>{rewatches > 0 ? `${rewatches}x` : 'Replay'}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* Chapter beat chips */}
+        <View style={styles.beatsRow}>
+          {BEATS.map((beat, idx) => {
+            const active = idx === activeIdx && elapsed > 0;
+            const done = idx < activeIdx || elapsed >= durationSec;
+            return (
+              <View
+                key={beat.label}
+                style={[
+                  styles.beatChip,
+                  active && styles.beatChipActive,
+                  done && styles.beatChipDone,
+                ]}
+              >
+                <Text style={[styles.beatChipText, (active || done) && { color: colors.text }]}>
+                  {beat.label}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+
+        {/* Progress bar */}
         <View style={styles.progressTrack}>
-          <View style={[styles.progressFill, { width: `${pct}%` }]} />
+          <View
+            style={[
+              styles.progressFill,
+              isShortcut ? { backgroundColor: colors.accent } : { backgroundColor: colors.primary },
+              { width: `${pct}%` },
+            ]}
+          />
+        </View>
+
+        <View style={styles.footerMeta}>
+          <Text style={styles.footerText}>
+            {playing ? `Now: ${activeBeat.label} (${activeBeat.range})` : elapsed >= durationSec ? 'Completed · Tap to rewatch' : 'Tap play · 60s visual shortcut'}
+          </Text>
+          <Text style={styles.footerPct}>{pct}%</Text>
         </View>
 
         {hlsUrl ? (
-          <Text style={styles.streamMeta} numberOfLines={1}>
-            HLS Ready · {hlsUrl}
+          <Text style={styles.streamTag} numberOfLines={1}>
+            HLS · {hlsUrl}
           </Text>
         ) : null}
       </View>
@@ -126,14 +244,46 @@ export function VerticalVideoCard({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
+    borderRadius: radius.xl,
     borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.lg,
-    gap: spacing.md,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.surface,
+    overflow: 'hidden',
+    ...shadows.card,
   },
-  headerRow: {
+  cardShortcut: {
+    borderColor: 'rgba(251, 191, 36, 0.35)',
+  },
+  stage: {
+    padding: spacing.lg,
+    backgroundColor: '#070D1B',
+    minHeight: 330,
+    justifyContent: 'space-between',
+    gap: spacing.md,
+    overflow: 'hidden',
+  },
+  orbTop: {
+    position: 'absolute',
+    width: 190,
+    height: 190,
+    borderRadius: 95,
+    top: -70,
+    left: -50,
+    opacity: 0.14,
+  },
+  orbBottom: {
+    position: 'absolute',
+    width: 210,
+    height: 210,
+    borderRadius: 105,
+    bottom: -90,
+    right: -60,
+    opacity: 0.12,
+  },
+  orbCyan: { backgroundColor: colors.primary },
+  orbAmber: { backgroundColor: colors.accent },
+  orbPurple: { backgroundColor: colors.purple },
+  topOverlay: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -141,55 +291,134 @@ const styles = StyleSheet.create({
   badge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: radius.pill,
   },
-  badgePrimary: { backgroundColor: colors.primary },
-  badgeWarning: { backgroundColor: colors.accent },
-  badgeText: { color: colors.bg, fontSize: 11, fontWeight: '800', letterSpacing: 0.4 },
-  durationText: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
-  reasonText: { color: colors.warning, fontSize: 12, fontWeight: '600' },
-  stage: {
-    backgroundColor: '#070C17',
-    borderRadius: radius.md,
+  badgeCyan: { backgroundColor: colors.primary },
+  badgeAmber: { backgroundColor: colors.accent },
+  badgeText: { color: colors.bg, fontSize: 10, fontWeight: '900', letterSpacing: 0.5 },
+  durationChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(15,23,42,0.75)',
     borderWidth: 1,
     borderColor: colors.border,
-    padding: spacing.lg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 280,
-    gap: spacing.md,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
   },
-  topicLabel: { color: colors.primary, fontSize: 11, fontWeight: '700', letterSpacing: 1.2 },
-  title: { color: colors.text, fontSize: 18, fontWeight: '800', textAlign: 'center' },
-  hookText: { color: colors.textMuted, fontSize: 14, textAlign: 'center', lineHeight: 20 },
-  playButton: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    backgroundColor: colors.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginVertical: spacing.sm,
-  },
-  beatRow: {
-    width: '100%',
+  durationText: { color: colors.textSecondary, fontSize: 11, fontWeight: '700' },
+  reasonChip: {
+    alignSelf: 'flex-start',
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: colors.warningSoft,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
   },
-  beatTag: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
+  reasonText: { color: colors.warning, fontSize: 11, fontWeight: '700' },
+  centerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  centerContent: {
+    flex: 1,
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  topicTag: {
+    color: colors.primary,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.5,
+  },
+  title: {
+    color: colors.text,
+    fontSize: 20,
+    fontWeight: '900',
+    textAlign: 'center',
+    lineHeight: 26,
+  },
+  hookText: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    textAlign: 'center',
+    lineHeight: 19,
+    paddingHorizontal: spacing.xs,
+  },
+  playWrap: {
+    marginTop: spacing.md,
+    width: 82,
+    height: 82,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pulseRing: {
+    position: 'absolute',
+    width: 82,
+    height: 82,
+    borderRadius: 41,
+    borderWidth: 2,
+    opacity: 0.45,
+  },
+  ringCyan: { borderColor: colors.primary },
+  ringAmber: { borderColor: colors.accent },
+  playBtn: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  playCyan: { backgroundColor: colors.primary, ...shadows.glowCyan },
+  playAmber: { backgroundColor: colors.accent, ...shadows.glowAmber },
+  actionRail: {
+    alignItems: 'center',
+    gap: 14,
+  },
+  railBtn: { alignItems: 'center', gap: 2 },
+  railLabel: { color: colors.textMuted, fontSize: 10, fontWeight: '700' },
+  beatsRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  beatChip: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 5,
+    borderRadius: radius.sm,
+    backgroundColor: 'rgba(148,163,184,0.08)',
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  beatChipActive: {
+    backgroundColor: colors.primarySoft,
+    borderColor: colors.primary,
+  },
+  beatChipDone: {
+    backgroundColor: colors.successSoft,
+  },
+  beatChipText: { color: colors.textMuted, fontSize: 10, fontWeight: '800' },
   progressTrack: {
-    width: '100%',
-    height: 6,
+    height: 5,
     borderRadius: 3,
-    backgroundColor: colors.surfaceElevated,
+    backgroundColor: 'rgba(148,163,184,0.16)',
     overflow: 'hidden',
   },
-  progressFill: {
-    height: '100%',
-    backgroundColor: colors.primary,
+  progressFill: { height: '100%', borderRadius: 3 },
+  footerMeta: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
   },
-  streamMeta: { color: '#475569', fontSize: 10, maxWidth: '100%' },
+  footerText: { color: colors.textMuted, fontSize: 11, fontWeight: '600' },
+  footerPct: { color: colors.textSecondary, fontSize: 11, fontWeight: '800' },
+  streamTag: { color: '#334155', fontSize: 9 },
 });
