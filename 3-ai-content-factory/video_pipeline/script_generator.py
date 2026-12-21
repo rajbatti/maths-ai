@@ -36,8 +36,8 @@ class VideoScript:
 
 def generate_script(topic_slug: str, slot_number: int) -> VideoScript:
     provider = os.getenv("LLM_PROVIDER", "mock").lower()
-    if provider in ("auto", "gemini", "bedrock", "gemini_bedrock"):
-        from common.llm_router import generate_with_fallback
+    if provider == "bedrock":
+        from common.llm_router import generate_with_bedrock
 
         topic_label = topic_slug.replace("-", " ").title()
         sys_prompt = (
@@ -46,11 +46,9 @@ def generate_script(topic_slug: str, slot_number: int) -> VideoScript:
             "{name, start_sec, end_sec, narration} covering Hook (0-5s), Setup (5-15s), "
             "Visual Derivation & Shortcut (15-45s), Final Takeaway (45-56s)."
         )
-        llm_resp = generate_with_fallback(
+        llm_resp = generate_with_bedrock(
             prompt=f"Topic: {topic_label}. Slot {slot_number} (1=Concept, 2=Shortcut, 3=Solved Basic, 4=Trap).",
             system_prompt=sys_prompt,
-            json_mode=True,
-            gemini_api_key="" if provider == "bedrock" else None,
         )
         raw = llm_resp.text.strip()
         if raw.startswith("```"):
