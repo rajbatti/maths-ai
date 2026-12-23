@@ -12,6 +12,8 @@ interface VerticalVideoCardProps {
   hook?: string;
   hlsUrl?: string;
   isShortcut?: boolean;
+  fullScreen?: boolean;
+  isActive?: boolean;
   onTelemetry: (watchPct: number, rewatches: number) => void;
 }
 
@@ -31,6 +33,8 @@ export function VerticalVideoCard({
   hook,
   hlsUrl,
   isShortcut = false,
+  fullScreen = false,
+  isActive = true,
   onTelemetry,
 }: VerticalVideoCardProps) {
   const [playing, setPlaying] = useState(false);
@@ -57,7 +61,15 @@ export function VerticalVideoCard({
   }, [playing, pulseAnim]);
 
   useEffect(() => {
-    if (!playing) return;
+    if (!isActive && playing) {
+      setPlaying(false);
+    } else if (isActive && fullScreen && elapsed < durationSec) {
+      setPlaying(true);
+    }
+  }, [isActive, fullScreen]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!playing || !isActive) return;
     const timer = setInterval(() => {
       setElapsed((prev) => {
         const next = prev + 1;
@@ -97,8 +109,8 @@ export function VerticalVideoCard({
   };
 
   return (
-    <View style={[styles.card, isShortcut && styles.cardShortcut]}>
-      <View style={styles.stage}>
+    <View style={[styles.card, fullScreen && styles.cardFull, isShortcut && styles.cardShortcut]}>
+      <View style={[styles.stage, fullScreen && styles.stageFull]}>
         {/* Ambient decorative glow orbs (pure RN — zero extra deps) */}
         <View style={[styles.orbTop, isShortcut ? styles.orbAmber : styles.orbCyan]} />
         <View style={[styles.orbBottom, isShortcut ? styles.orbCyan : styles.orbPurple]} />
@@ -251,6 +263,9 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     ...shadows.card,
   },
+  cardFull: {
+    flex: 1,
+  },
   cardShortcut: {
     borderColor: 'rgba(251, 191, 36, 0.35)',
   },
@@ -261,6 +276,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.md,
     overflow: 'hidden',
+  },
+  stageFull: {
+    flex: 1,
+    paddingTop: spacing.xl + 18,
   },
   orbTop: {
     position: 'absolute',

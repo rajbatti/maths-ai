@@ -1,5 +1,13 @@
-import React from 'react';
-import { FlatList, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import {
+  FlatList,
+  LayoutChangeEvent,
+  StyleSheet,
+  Text,
+  View,
+  ViewToken,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { NativeFeedAdCard } from '../components/NativeFeedAdCard';
 import { QuizCard } from '../components/QuizCard';
 import { VerticalVideoCard } from '../components/VerticalVideoCard';
@@ -20,12 +28,68 @@ interface DailyFeedScreenProps {
   onEloUpdated: (newElo: number) => void;
 }
 
+const BUCKET_LABEL: Record<string, { text: string; color: string }> = {
+  ROADMAP: { text: 'PATH', color: colors.primary },
+  SPACED_REPETITION: { text: 'REVIEW', color: colors.success },
+  REMEDIATION: { text: 'SHORTCUT', color: colors.accent },
+  PREFERENCE: { text: 'BOOST', color: colors.purple },
+  MONETIZATION: { text: 'POWER-UP', color: colors.warning },
+};
+
+/**
+ * Interleaves reels/shortcut videos and questions so users experience
+ * a rhythmic Reel -> Question -> Shortcut Reel -> Question swipe flow.
+ */
+function interleaveReelsAndQuestions(items: FeedItem[]): FeedItem[] {
+  const reels = items.filter((i) => i.card_type === 'VIDEO' || i.card_type === 'SHORTCUT_VIDEO');
+  const quizzes = items.filter((i) => i.card_type === 'QUIZ' || i.card_type === 'SPEED_CHECK');
+  const ads = items.filter((i) => i.card_type === 'NATIVE_AD');
+
+  const out: FeedItem[] = [];
+  let r = 0;
+  let q = 0;
+  while (r < reels.length || q < quizzes.length) {
+    if (r < reels.length) out.push(reels[r++]);
+    if (q < quizzes.length) out.push(quizzes[q++]);
+    if (q < quizzes.length && r >= reels.length) out.push(quizzes[q++]);
+  }
+  if (ads.length > 0) {
+    const pos = Math.min(6, out.length);
+    out.splice(pos, 0, ads[0]);
+    for (let i = 1; i < ads.length; i++) out.push(ads[i]);
+  }
+  return out;
+}
+
 export function DailyFeedScreen({
   feed,
   userId,
   onTelemetryQueued,
   onEloUpdated,
 }: DailyFeedScreenProps) {
+  const [pageHeight, setPageHeight] = useState<number>(620);
+  const [activeIndex, setActiveIndex] = useState<number>(0);
+
+  const orderedItems = useMemo(() => interleaveReelsAndQuestions(feed.items), [feed.items]);
+
+  const onLayout = (e: LayoutChangeEvent) => {
+    const h = Math.round(e.nativeEvent.layout.height);
+    if (h > 100 && h !== pageHeight) setPageHeight(h);
+  };
+
+  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 60 }).current;
+  const onViewableItemsChanged = useCallback(
+    ({ viewableItems }: { viewableItems: ViewToken[] }) => {
+      const first = viewableItems.find((v) => v.isViewable && typeof v.index === 'number');
+      if (first && typeof first.index === 'number') {
+        setActiveIndex(first.index);
+      }
+    },
+    []
+  );
+  const viewabilityRef = useRef(onViewableItemsChanged);
+  viewabilityRef.current = onViewableItemsChanged;
+
   const emitVideoTelemetry = (item: FeedItem, watchPct: number) => {
     enqueueTelemetry({
       event_id: `evt_vid_${Date.now()}`,
@@ -59,132 +123,154 @@ export function DailyFeedScreen({
     onTelemetryQueued();
   };
 
-  const renderCard = ({ item }: { item: FeedItem }) => {
-    if (item.card_type === 'VIDEO' || item.card_type === 'SHORTCUT_VIDEO') {
-      return (
-        <VerticalVideoCard
-          title={String(item.payload.title ?? '1-Minute Visual Concept')}
-          topicSlug={item.topic_slug}
-          slotNumber={Number(item.payload.slot_number ?? 1)}
-          durationSec={Number(item.payload.duration_sec ?? 55)}
-          reason={item.payload.reason ? String(item.payload.reason) : undefined}
-          hook={item.payload.hook ? String(item.payload.hook) : undefined}
-          hlsUrl={item.payload.hls_url ? String(item.payload.hls_url) : undefined}
-          isShortcut={item.card_type === 'SHORTCUT_VIDEO'}
-          onTelemetry={(watchPct) => emitVideoTelemetry(item, watchPct)}
-        />
-      );
-    }
+  const renderPage = ({ item, index }: { item: FeedItem; index: number }) => {
+    const isActive = index === activeIndex;
+    const isLast = index === orderedItems.length - 1;
 
-    if (item.card_type === 'NATIVE_AD') {
-      return (
-        <NativeFeedAdCard
-          headline={String(item.payload.headline ?? 'Unlock 2x Daily AI Speed Drills')}
-          cta={String(item.payload.cta ?? 'Watch 15s Rewarded Ad')}
-          network={String(item.payload.network ?? 'admob_meta_mediation')}
-        />
-      );
-    }
-
-    const q = item.payload as unknown as QuestionItem;
     return (
-      <QuizCard
-        question={q}
-        userId={userId}
-        isSpeedCheck={item.card_type === 'SPEED_CHECK'}
-        fsrsIntervalDays={Number(item.payload.fsrs_interval_days ?? 3)}
-        onAttempted={handleQuizAttempted}
-      />
+      <View style={[styles.page, { height: pageHeight }]}>
+        {item.card_type === 'VIDEO' || item.card_type === 'SHORTCUT_VIDEO' ? (
+          <VerticalVideoCard
+            fullScreen
+            isActive={isActive}
+            title={String(item.payload.title ?? '1-Minute Visual Concept')}
+            topicSlug={item.topic_slug}
+            slotNumber={Number(item.payload.slot_number ?? 1)}
+            durationSec={Number(item.payload.duration_sec ?? 55)}
+            reason={item.payload.reason ? String(item.payload.reason) : undefined}
+            hook={item.payload.hook ? String(item.payload.hook) : undefined}
+            hlsUrl={item.payload.hls_url ? String(item.payload.hls_url) : undefined}
+            isShortcut={item.card_type === 'SHORTCUT_VIDEO'}
+            onTelemetry={(watchPct) => emitVideoTelemetry(item, watchPct)}
+          />
+        ) : item.card_type === 'NATIVE_AD' ? (
+          <NativeFeedAdCard
+            fullScreen
+            headline={String(item.payload.headline ?? 'Unlock 2x Daily AI Speed Drills')}
+            cta={String(item.payload.cta ?? 'Watch 15s Rewarded Ad')}
+            network={String(item.payload.network ?? 'admob_meta_mediation')}
+          />
+        ) : (
+          <QuizCard
+            fullScreen
+            isActive={isActive}
+            question={item.payload as unknown as QuestionItem}
+            userId={userId}
+            isSpeedCheck={item.card_type === 'SPEED_CHECK'}
+            fsrsIntervalDays={Number(item.payload.fsrs_interval_days ?? 3)}
+            onAttempted={handleQuizAttempted}
+          />
+        )}
+
+        {/* Subtle bottom swipe cue (like Instagram Reels) */}
+        {!isLast ? (
+          <View style={styles.swipeCue} pointerEvents="none">
+            <Ionicons name="chevron-up" size={14} color="rgba(203,213,225,0.75)" />
+            <Text style={styles.swipeText}>Swipe for next</Text>
+          </View>
+        ) : (
+          <View style={styles.swipeCue} pointerEvents="none">
+            <Ionicons name="checkmark-done" size={14} color={colors.success} />
+            <Text style={[styles.swipeText, { color: colors.success }]}>Daily mix complete!</Text>
+          </View>
+        )}
+      </View>
     );
   };
 
-  const rm = feed.mix_breakdown.ROADMAP ?? 0;
-  const sr = feed.mix_breakdown.SPACED_REPETITION ?? 0;
-  const rem = feed.mix_breakdown.REMEDIATION ?? 0;
-  const pref = feed.mix_breakdown.PREFERENCE ?? 0;
-  const total = Math.max(1, rm + sr + rem + pref);
+  const currentItem = orderedItems[activeIndex];
+  const bucketMeta = currentItem ? BUCKET_LABEL[currentItem.bucket] ?? BUCKET_LABEL.ROADMAP : BUCKET_LABEL.ROADMAP;
 
-  const headerComponent = (
-    <View style={styles.mixCard}>
-      <View style={styles.mixTopRow}>
-        <Text style={styles.mixTitle}>Today&apos;s Adaptive Mix</Text>
-        <View style={styles.countChip}>
-          <Text style={styles.countText}>{feed.items.length} cards</Text>
-        </View>
-      </View>
+  return (
+    <View style={styles.container} onLayout={onLayout}>
+      <FlatList
+        data={orderedItems}
+        keyExtractor={(item) => item.card_id}
+        renderItem={renderPage}
+        pagingEnabled
+        snapToInterval={pageHeight}
+        snapToAlignment="start"
+        decelerationRate="fast"
+        disableIntervalMomentum
+        showsVerticalScrollIndicator={false}
+        getItemLayout={(_, index) => ({
+          length: pageHeight,
+          offset: pageHeight * index,
+          index,
+        })}
+        viewabilityConfig={viewabilityConfig}
+        onViewableItemsChanged={(info) => viewabilityRef.current(info)}
+        windowSize={3}
+        initialNumToRender={2}
+        maxToRenderPerBatch={2}
+      />
 
-      {/* Color-coded 40/30/20/10 visual bar */}
-      <View style={styles.segmentBar}>
-        <View style={[styles.seg, { flex: rm / total, backgroundColor: colors.primary }]} />
-        <View style={[styles.seg, { flex: sr / total, backgroundColor: colors.success }]} />
-        <View style={[styles.seg, { flex: rem / total, backgroundColor: colors.accent }]} />
-        <View style={[styles.seg, { flex: pref / total, backgroundColor: colors.purple }]} />
-      </View>
-
-      <View style={styles.legendRow}>
-        <View style={styles.legendItem}>
-          <View style={[styles.dot, { backgroundColor: colors.primary }]} />
-          <Text style={styles.legendText}>{rm} Path</Text>
+      {/* Minimal floating reel progress HUD (top-right, doesn't steal vertical space) */}
+      <View style={styles.hudRow} pointerEvents="none">
+        <View style={[styles.hudPill, { borderColor: `${bucketMeta.color}66` }]}>
+          <View style={[styles.hudDot, { backgroundColor: bucketMeta.color }]} />
+          <Text style={[styles.hudText, { color: bucketMeta.color }]}>{bucketMeta.text}</Text>
         </View>
-        <View style={styles.legendItem}>
-          <View style={[styles.dot, { backgroundColor: colors.success }]} />
-          <Text style={styles.legendText}>{sr} Review</Text>
-        </View>
-        <View style={styles.legendItem}>
-          <View style={[styles.dot, { backgroundColor: colors.accent }]} />
-          <Text style={styles.legendText}>{rem} Drill</Text>
-        </View>
-        <View style={styles.legendItem}>
-          <View style={[styles.dot, { backgroundColor: colors.purple }]} />
-          <Text style={styles.legendText}>{pref} Boost</Text>
+        <View style={styles.hudCounter}>
+          <Text style={styles.hudCounterText}>
+            {activeIndex + 1} / {orderedItems.length}
+          </Text>
         </View>
       </View>
     </View>
-  );
-
-  return (
-    <FlatList
-      style={styles.container}
-      data={feed.items}
-      keyExtractor={(item) => item.card_id}
-      renderItem={renderCard}
-      ListHeaderComponent={headerComponent}
-      contentContainerStyle={styles.listContent}
-      showsVerticalScrollIndicator={false}
-    />
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.bg },
-  listContent: { padding: spacing.lg, gap: spacing.lg, paddingBottom: 28 },
-  mixCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.md,
-    gap: spacing.sm,
+  page: {
+    width: '100%',
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.xs,
+    justifyContent: 'space-between',
   },
-  mixTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  mixTitle: { color: colors.text, fontSize: 14, fontWeight: '900' },
-  countChip: {
-    backgroundColor: colors.primarySoft,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+  hudRow: {
+    position: 'absolute',
+    top: spacing.md,
+    right: spacing.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    zIndex: 20,
+  },
+  hudPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(6,10,19,0.78)',
+    borderWidth: 1,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: radius.pill,
   },
-  countText: { color: colors.primary, fontSize: 10, fontWeight: '800' },
-  segmentBar: {
-    flexDirection: 'row',
-    height: 7,
-    borderRadius: 4,
-    overflow: 'hidden',
-    gap: 2,
+  hudDot: { width: 6, height: 6, borderRadius: 3 },
+  hudText: { fontSize: 10, fontWeight: '900', letterSpacing: 0.6 },
+  hudCounter: {
+    backgroundColor: 'rgba(6,10,19,0.78)',
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
   },
-  seg: { height: '100%', borderRadius: 3 },
-  legendRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  dot: { width: 7, height: 7, borderRadius: 4 },
-  legendText: { color: colors.textMuted, fontSize: 11, fontWeight: '700' },
+  hudCounterText: { color: colors.textSecondary, fontSize: 10, fontWeight: '800' },
+  swipeCue: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: 4,
+    paddingVertical: 4,
+  },
+  swipeText: {
+    color: 'rgba(203,213,225,0.7)',
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+  },
 });

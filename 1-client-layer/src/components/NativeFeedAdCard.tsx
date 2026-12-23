@@ -8,9 +8,10 @@ interface NativeFeedAdCardProps {
   headline: string;
   cta: string;
   network?: string;
+  fullScreen?: boolean;
 }
 
-export function NativeFeedAdCard({ headline, cta, network = 'AdMob / Meta' }: NativeFeedAdCardProps) {
+export function NativeFeedAdCard({ headline, cta, network = 'AdMob / Meta', fullScreen = false }: NativeFeedAdCardProps) {
   const [unlocked, setUnlocked] = useState(false);
 
   const handlePress = async () => {
@@ -19,7 +20,7 @@ export function NativeFeedAdCard({ headline, cta, network = 'AdMob / Meta' }: Na
   };
 
   return (
-    <View style={styles.card}>
+    <View style={[styles.card, fullScreen && styles.cardFull]}>
       <View style={styles.orb} />
       <View style={styles.row}>
         <View style={styles.tag}>
@@ -55,6 +56,11 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     overflow: 'hidden',
     ...shadows.card,
+  },
+  cardFull: {
+    flex: 1,
+    justifyContent: 'center',
+    padding: spacing.xl,
   },
   orb: {
     position: 'absolute',

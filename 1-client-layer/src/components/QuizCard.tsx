@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Animated, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { showRewardedVideo } from '../services/ads';
 import { submitQuizAnswer } from '../services/api';
@@ -12,6 +12,8 @@ interface QuizCardProps {
   userId: string;
   isSpeedCheck?: boolean;
   fsrsIntervalDays?: number;
+  fullScreen?: boolean;
+  isActive?: boolean;
   onAttempted: (payload: SubmitQuizPayload, result: SubmitQuizResult) => void;
 }
 
@@ -20,9 +22,12 @@ export function QuizCard({
   userId,
   isSpeedCheck = false,
   fsrsIntervalDays,
+  fullScreen = false,
+  isActive = true,
   onAttempted,
 }: QuizCardProps) {
-  const startTimeRef = useRef<number>(Date.now());
+  const activeMsRef = useRef<number>(0);
+  const lastTickRef = useRef<number | null>(null);
   const firstTapMsRef = useRef<number | null>(null);
   const scaleAnim = useRef(new Animated.Value(1)).current;
   const [selected, setSelected] = useState<'A' | 'B' | 'C' | 'D' | null>(null);
@@ -33,13 +38,29 @@ export function QuizCard({
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<SubmitQuizResult | null>(null);
 
+  // Only tick countdown timer when this reel page is actively visible on screen
   useEffect(() => {
-    if (result) return;
+    if (result || !isActive) {
+      lastTickRef.current = null;
+      return;
+    }
+    lastTickRef.current = Date.now();
     const id = setInterval(() => {
-      setElapsedSec((Date.now() - startTimeRef.current) / 1000);
+      const now = Date.now();
+      if (lastTickRef.current !== null) {
+        activeMsRef.current += now - lastTickRef.current;
+      }
+      lastTickRef.current = now;
+      setElapsedSec(activeMsRef.current / 1000);
     }, 150);
-    return () => clearInterval(id);
-  }, [result]);
+    return () => {
+      if (lastTickRef.current !== null) {
+        activeMsRef.current += Date.now() - lastTickRef.current;
+        lastTickRef.current = null;
+      }
+      clearInterval(id);
+    };
+  }, [result, isActive]);
 
   const targetSec = Math.max(question.target_time_sec || 45, 1);
   const remaining = Math.max(0, Math.ceil(targetSec - elapsedSec));
@@ -49,7 +70,7 @@ export function QuizCard({
   const handleSelect = (opt: 'A' | 'B' | 'C' | 'D') => {
     if (result) return;
     if (firstTapMsRef.current === null) {
-      firstTapMsRef.current = Date.now() - startTimeRef.current;
+      firstTapMsRef.current = Math.max(1, activeMsRef.current);
     }
     if (selected !== null && selected !== opt) {
       setSwitches((s) => s + 1);
@@ -71,7 +92,7 @@ export function QuizCard({
   const handleSubmit = async () => {
     if (!selected || submitting || result) return;
     setSubmitting(true);
-    const totalMs = Date.now() - startTimeRef.current;
+    const totalMs = Math.max(1, activeMsRef.current);
     const payload: SubmitQuizPayload = {
       user_id: userId,
       topic_slug: question.topic_slug,
@@ -98,7 +119,7 @@ export function QuizCard({
   const eloDelta = result ? Math.round((result.user_elo_after - result.user_elo_before) * 10) / 10 : 0;
 
   return (
-    <Animated.View style={[styles.card, { transform: [{ scale: scaleAnim }] }]}>
+    <Animated.View style={[styles.card, fullScreen && styles.cardFull, { transform: [{ scale: scaleAnim }] }]}>
       {/* Live urgency countdown strip along top edge */}
       <View style={styles.countdownTrack}>
         <View
@@ -109,7 +130,11 @@ export function QuizCard({
         />
       </View>
 
-      <View style={styles.body}>
+      <ScrollView
+        contentContainerStyle={[styles.body, fullScreen && styles.bodyFull]}
+        showsVerticalScrollIndicator={false}
+        bounces={false}
+      >
         <View style={styles.topRow}>
           <View style={[styles.badge, isSpeedCheck ? styles.speedBadge : styles.quizBadge]}>
             <Ionicons name={isSpeedCheck ? 'timer' : 'flash'} size={12} color={colors.bg} />
@@ -245,7 +270,7 @@ export function QuizCard({
             </View>
           </View>
         ) : null}
-      </View>
+      </ScrollView>
     </Animated.View>
   );
 }
@@ -259,9 +284,12 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     ...shadows.card,
   },
+  cardFull: {
+    flex: 1,
+  },
   countdownTrack: {
-    height: 4,
-    backgroundColor: 'rgba(148,163,184,0.12)',
+    height: 5,
+    backgroundColor: 'rgba(148,163,184,0.14)',
     width: '100%',
   },
   countdownFill: {
@@ -270,6 +298,11 @@ const styles = StyleSheet.create({
   body: {
     padding: spacing.lg,
     gap: spacing.md,
+  },
+  bodyFull: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingTop: spacing.xl + 16,
   },
   topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   badge: {
