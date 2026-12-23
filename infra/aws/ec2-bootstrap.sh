@@ -62,7 +62,7 @@ EOF
 fi
 
 # 6. Install scripts & IST cron schedule (UTC = IST - 5h30m)
-chmod +x "${APP_DIR}/infra/aws/s3-backup.sh" "${APP_DIR}/infra/aws/redeploy.sh"
+chmod +x "${APP_DIR}/infra/aws/s3-backup.sh" "${APP_DIR}/infra/aws/redeploy.sh" "${APP_DIR}/infra/aws/run-nightly-questions.sh"
 ln -sf "${APP_DIR}/infra/aws/redeploy.sh" /usr/local/bin/mathsai-deploy
 
 cat > /etc/cron.d/mathsai <<EOF
@@ -70,8 +70,8 @@ SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
 # 02:00 AM IST (20:30 UTC) — Analytics Loop 2 (Cohort learning)
 30 20 * * * root cd ${APP_DIR}/4-analytics-engine && /usr/bin/python3 -m jobs.run_analytics --job loop2 >> /var/log/mathsai-analytics.log 2>&1
-# 03:00 AM IST (21:30 UTC) — AI Question Factory (dry-run until Bedrock/LLM keys enabled)
-30 21 * * * root cd ${APP_DIR}/3-ai-content-factory && /usr/bin/python3 -m jobs.run_factory --job questions --dry-run >> /var/log/mathsai-factory.log 2>&1
+# 03:00 AM IST (21:30 UTC) — Live AI Question Factory (OpenRouter Qwen3 235B + SymPy sandbox, 0 retries, max 10 Qs/night)
+30 21 * * * root ${APP_DIR}/infra/aws/run-nightly-questions.sh >> /var/log/mathsai-factory.log 2>&1
 # 03:30 AM IST (22:00 UTC) — AI Video Factory (dry-run until Manim/FFmpeg worker enabled)
 00 22 * * * root cd ${APP_DIR}/3-ai-content-factory && /usr/bin/python3 -m jobs.run_factory --job videos --dry-run >> /var/log/mathsai-factory.log 2>&1
 # 05:00 AM IST (23:30 UTC) — Analytics Loop 1 (Daily Mix feed pre-compute)
