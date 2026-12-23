@@ -81,9 +81,17 @@ class TestContentFactory(unittest.TestCase):
             bedrock_caller=fake_bedrock,
         )
         self.assertEqual(resp.provider, "bedrock")
-        self.assertEqual(resp.model, "amazon.nova-lite-v1:0")
+        self.assertEqual(resp.model, "qwen.qwen3-235b-a22b-2507-v1:0")
         self.assertEqual(resp.text, '{"ok": true}')
         self.assertEqual(captured["prompt"], "test prompt")
+
+        manim_resp = generate_with_bedrock(
+            prompt="manim scene",
+            system_prompt="code only",
+            model_id="qwen.qwen3-coder-480b-a35b-v1:0",
+            bedrock_caller=fake_bedrock,
+        )
+        self.assertEqual(manim_resp.model, "qwen.qwen3-coder-480b-a35b-v1:0")
 
 
 if __name__ == "__main__":

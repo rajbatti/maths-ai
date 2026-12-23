@@ -7,6 +7,7 @@ and validates imports/AST safety before headless Docker rendering.
 from __future__ import annotations
 
 import ast
+import os
 from dataclasses import dataclass
 
 from video_pipeline.script_generator import VideoScript
@@ -20,7 +21,36 @@ class LintResult:
     errors: list[str]
 
 
-def build_manim_scene(script: VideoScript) -> str:
+def build_manim_scene(script: VideoScript, previous_error: str | None = None) -> str:
+    """
+    Uses Qwen3 Coder 480B (BEDROCK_MANIM_MODEL_ID) when LLM_PROVIDER=bedrock,
+    otherwise emits a deterministic 1080x1920 vertical Manim template.
+    """
+    if os.getenv("LLM_PROVIDER", "mock").lower() == "bedrock":
+        from common.llm_router import DEFAULT_BEDROCK_MANIM_MODEL, generate_with_bedrock
+
+        manim_model = os.getenv("BEDROCK_MANIM_MODEL_ID", DEFAULT_BEDROCK_MANIM_MODEL)
+        sys_prompt = (
+            "Write a valid Manim Community Python file defining class MathReel(Scene). "
+            "Must ONLY import from manim, math, or numpy. "
+            "Must configure config.pixel_width = 1080, config.pixel_height = 1920, "
+            "config.frame_width = 9.0, config.frame_height = 16.0. "
+            "Return ONLY raw Python code with no markdown fences."
+        )
+        err_note = f"\nFix this Manim error from previous attempt:\n{previous_error}" if previous_error else ""
+        beats_json = "\n".join(
+            f"- {b.name} ({b.start_sec}-{b.end_sec}s): {b.narration}" for b in script.beats
+        )
+        resp = generate_with_bedrock(
+            prompt=f"Title: {script.title}\nBeats:\n{beats_json}{err_note}",
+            system_prompt=sys_prompt,
+            model_id=manim_model,
+        )
+        code = resp.text.strip()
+        if code.startswith("```"):
+            code = code.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+        return code
+
     beat_wait_1 = max(1.0, round(script.beats[0].end_sec - script.beats[0].start_sec, 1))
     beat_wait_2 = max(1.0, round(script.beats[1].end_sec - script.beats[1].start_sec, 1))
     beat_wait_3 = max(1.0, round(script.beats[2].end_sec - script.beats[2].start_sec, 1))
