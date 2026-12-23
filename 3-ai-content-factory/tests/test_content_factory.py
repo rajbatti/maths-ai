@@ -67,6 +67,12 @@ class TestContentFactory(unittest.TestCase):
             )
             self.assertEqual(out["rendered_count"], 1)
             self.assertEqual(out["failed_count"], 0)
+            video = out["videos"][0]
+            self.assertEqual(video["audio_languages"], ["en", "hinglish"])
+            self.assertIn("/en/master.m3u8", video["hls_url"])
+            self.assertIn("/hinglish/master.m3u8", video["hls_url_hinglish"])
+            self.assertTrue((Path(tmp) / "percentages" / "slot-2" / "percentages_slot2_en.vtt").exists())
+            self.assertTrue((Path(tmp) / "percentages" / "slot-2" / "percentages_slot2_hinglish.vtt").exists())
 
     def test_bedrock_client(self):
         captured = {}

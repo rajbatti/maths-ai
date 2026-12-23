@@ -42,6 +42,7 @@ export function VerticalVideoCard({
   const [rewatches, setRewatches] = useState(0);
   const [liked, setLiked] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [audioLang, setAudioLang] = useState<'en' | 'hinglish'>('hinglish');
   const reportedRef = useRef(false);
   const pulseAnim = useRef(new Animated.Value(1)).current;
 
@@ -123,9 +124,29 @@ export function VerticalVideoCard({
               {isShortcut ? '10s SHORTCUT REEL' : `MANIM · LESSON ${slotNumber}`}
             </Text>
           </View>
-          <View style={styles.durationChip}>
-            <Ionicons name="time-outline" size={12} color={colors.textSecondary} />
-            <Text style={styles.durationText}>{durationSec - elapsed}s</Text>
+          <View style={styles.topRightGroup}>
+            <View style={styles.langToggle}>
+              <TouchableOpacity
+                style={[styles.langBtn, audioLang === 'hinglish' && styles.langBtnActive]}
+                onPress={() => setAudioLang('hinglish')}
+              >
+                <Text style={[styles.langText, audioLang === 'hinglish' && styles.langTextActive]}>
+                  Hinglish
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.langBtn, audioLang === 'en' && styles.langBtnActive]}
+                onPress={() => setAudioLang('en')}
+              >
+                <Text style={[styles.langText, audioLang === 'en' && styles.langTextActive]}>
+                  EN
+                </Text>
+              </TouchableOpacity>
+            </View>
+            <View style={styles.durationChip}>
+              <Ionicons name="time-outline" size={12} color={colors.textSecondary} />
+              <Text style={styles.durationText}>{durationSec - elapsed}s</Text>
+            </View>
           </View>
         </View>
 
@@ -205,6 +226,15 @@ export function VerticalVideoCard({
         </View>
 
         {/* Chapter beat chips */}
+        <View style={styles.captionBar}>
+          <Ionicons name="volume-high-outline" size={13} color={colors.primary} />
+          <Text style={styles.captionText} numberOfLines={2}>
+            {audioLang === 'hinglish'
+              ? `Hinglish: ${activeBeat.label} — "Clean base lo, cancellation spot karo aur 10s mein answer!"`
+              : `English: ${activeBeat.label} — "Pick a clean base, cancel fast, and solve in 10s!"`}
+          </Text>
+        </View>
+
         <View style={styles.beatsRow}>
           {BEATS.map((beat, idx) => {
             const active = idx === activeIdx && elapsed > 0;
@@ -246,7 +276,7 @@ export function VerticalVideoCard({
 
         {hlsUrl ? (
           <Text style={styles.streamTag} numberOfLines={1}>
-            HLS · {hlsUrl}
+            HLS ({audioLang}) · {hlsUrl.replace('/master.m3u8', `/${audioLang}/master.m3u8`)}
           </Text>
         ) : null}
       </View>
@@ -318,6 +348,53 @@ const styles = StyleSheet.create({
   badgeCyan: { backgroundColor: colors.primary },
   badgeAmber: { backgroundColor: colors.accent },
   badgeText: { color: colors.bg, fontSize: 10, fontWeight: '900', letterSpacing: 0.5 },
+  topRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  langToggle: {
+    flexDirection: 'row',
+    backgroundColor: 'rgba(15,23,42,0.85)',
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.pill,
+    padding: 2,
+  },
+  langBtn: {
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+  },
+  langBtnActive: {
+    backgroundColor: colors.primary,
+  },
+  langText: {
+    color: colors.textMuted,
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  langTextActive: {
+    color: colors.bg,
+  },
+  captionBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: 'rgba(15,23,42,0.78)',
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  captionText: {
+    flex: 1,
+    color: colors.textSecondary,
+    fontSize: 11,
+    fontWeight: '600',
+    lineHeight: 16,
+  },
   durationChip: {
     flexDirection: 'row',
     alignItems: 'center',

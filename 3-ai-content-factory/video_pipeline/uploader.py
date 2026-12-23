@@ -18,6 +18,8 @@ class UploadResult:
     slot_number: int
     hls_url: str
     captions_url: str
+    hls_url_hinglish: str
+    captions_url_hinglish: str
     duration_sec: float
     status: str
     files_uploaded: int = 0
@@ -31,8 +33,10 @@ def upload_and_register(
 ) -> UploadResult:
     cdn_base = os.getenv("CDN_BASE_URL", "https://cdn.mathsai.local").rstrip("/")
     prefix = f"videos/{script.topic_slug}/slot-{script.slot_number}"
-    hls_url = f"{cdn_base}/{prefix}/master.m3u8"
-    captions_url = f"{cdn_base}/{prefix}/captions.vtt"
+    hls_url = f"{cdn_base}/{prefix}/en/master.m3u8"
+    captions_url = f"{cdn_base}/{prefix}/en/captions.vtt"
+    hls_url_hinglish = f"{cdn_base}/{prefix}/hinglish/master.m3u8"
+    captions_url_hinglish = f"{cdn_base}/{prefix}/hinglish/captions.vtt"
     uploaded = 0
 
     if not dry_run:
@@ -81,6 +85,8 @@ def upload_and_register(
         slot_number=script.slot_number,
         hls_url=hls_url,
         captions_url=captions_url,
+        hls_url_hinglish=hls_url_hinglish,
+        captions_url_hinglish=captions_url_hinglish,
         duration_sec=script.estimated_duration_sec,
         status="ACTIVE",
         files_uploaded=uploaded,
@@ -95,6 +101,9 @@ def to_catalog_record(upload: UploadResult, script: VideoScript) -> dict[str, An
         "title": script.title,
         "hls_url": upload.hls_url,
         "captions_url": upload.captions_url,
+        "hls_url_hinglish": upload.hls_url_hinglish,
+        "captions_url_hinglish": upload.captions_url_hinglish,
+        "audio_languages": ["en", "hinglish"],
         "duration_sec": upload.duration_sec,
         "script_text": script.full_text,
         "status": upload.status,
