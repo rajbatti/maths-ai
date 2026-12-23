@@ -42,15 +42,15 @@ def generate_candidate(
     previous_error: str | None = None,
 ) -> GeneratedQuestionCandidate:
     """
-    Calls Amazon Bedrock (IAM role auth, zero API keys) when LLM_PROVIDER=bedrock.
-    Defaults to mock for zero-cost offline dry-runs.
+    Calls OpenRouter (`qwen/qwen3-235b-a22b-2507`) or AWS Bedrock (`qwen.qwen3-235b-a22b-2507-v1:0`)
+    with STRICT single-attempt execution (no multiple retries). Defaults to mock for offline dry-runs.
     """
     provider = os.getenv("LLM_PROVIDER", "mock").lower()
     if provider == "mock":
         return _mock_generate(topic_slug, archetype, elo_bucket, attempt, previous_error)
 
-    if provider == "bedrock":
-        from common.llm_router import generate_with_bedrock
+    if provider in ("openrouter", "bedrock"):
+        from common.llm_router import generate_text
 
         retry_note = f"\nPrevious SymPy verification error to fix: {previous_error}" if previous_error else ""
         prompt = (
@@ -60,10 +60,10 @@ def generate_candidate(
             f"Target Elo difficulty: {elo_bucket}\n"
             f"Attempt index: {attempt}{retry_note}"
         )
-        llm_resp = generate_with_bedrock(prompt=prompt, system_prompt=SYSTEM_PROMPT)
+        llm_resp = generate_text(prompt=prompt, system_prompt=SYSTEM_PROMPT, json_mode=True)
         return parse_llm_json(llm_resp.text, topic_slug, archetype, elo_bucket)
 
-    raise ValueError(f"Unsupported LLM_PROVIDER='{provider}'. Use 'bedrock' or 'mock'.")
+    raise ValueError(f"Unsupported LLM_PROVIDER='{provider}'. Use 'openrouter', 'bedrock', or 'mock'.")
 
 
 def _mock_generate(

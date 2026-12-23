@@ -44,8 +44,8 @@ def generate_script(topic_slug: str, slot_number: int) -> VideoScript:
     topic_label = topic_slug.replace("-", " ").title()
     provider = os.getenv("LLM_PROVIDER", "mock").lower()
 
-    if provider == "bedrock":
-        from common.llm_router import generate_with_bedrock
+    if provider in ("openrouter", "bedrock"):
+        from common.llm_router import generate_text
 
         sys_prompt = (
             "Write a tight 125-140 word script for a 55-second vertical competitive math reel. "
@@ -57,9 +57,10 @@ def generate_script(topic_slug: str, slot_number: int) -> VideoScript:
             "for natural TTS pronunciation. "
             "'caption_hinglish' is clean Roman Hinglish for on-screen subtitles."
         )
-        llm_resp = generate_with_bedrock(
+        llm_resp = generate_text(
             prompt=f"Topic: {topic_label}. Slot {slot_number} (1=Concept, 2=Shortcut, 3=Solved Basic, 4=Trap).",
             system_prompt=sys_prompt,
+            json_mode=True,
         )
         raw = llm_resp.text.strip()
         if raw.startswith("```"):

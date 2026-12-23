@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from question_pipeline.deduplicator import compute_embedding, is_duplicate
@@ -10,7 +11,9 @@ from question_pipeline.llm_generator import generate_candidate
 from question_pipeline.publisher import build_published_record
 from question_pipeline.sympy_verifier import verify_with_sympy
 
-MAX_VERIFY_RETRIES = 2
+# Strict default: 0 retries (1 single LLM attempt per question to prevent runaway cost/loops).
+# Override via MAX_VERIFY_RETRIES env var only if explicitly desired.
+DEFAULT_MAX_VERIFY_RETRIES = 0
 
 
 def run_question_pipeline(
@@ -18,6 +21,7 @@ def run_question_pipeline(
     existing_questions_by_topic: dict[str, list[str]] | None = None,
     max_per_gap: int = 2,
 ) -> dict[str, Any]:
+    max_retries = max(0, int(os.getenv("MAX_VERIFY_RETRIES", str(DEFAULT_MAX_VERIFY_RETRIES))))
     gaps = find_content_gaps(inventory_rows)
     existing_map = existing_questions_by_topic or {}
     emb_cache: dict[str, list[list[float]]] = {
@@ -34,7 +38,7 @@ def run_question_pipeline(
         for i in range(count_to_make):
             last_error: str | None = None
             verified_candidate = None
-            for retry in range(MAX_VERIFY_RETRIES + 1):
+            for retry in range(max_retries + 1):
                 cand = generate_candidate(
                     gap.topic_slug,
                     gap.archetype,
@@ -69,5 +73,6 @@ def run_question_pipeline(
         "published_count": len(published),
         "rejected_verification": rejected_verification,
         "rejected_duplicates": rejected_duplicates,
+        "max_verify_retries": max_retries,
         "published": published,
     }

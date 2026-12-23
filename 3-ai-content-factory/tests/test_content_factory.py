@@ -7,7 +7,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from common.llm_router import generate_with_bedrock
+from common.llm_router import (
+    LLMCallBlockedError,
+    generate_text,
+    generate_with_bedrock,
+    reset_circuit_breaker,
+)
 from question_pipeline.deduplicator import compute_embedding, is_duplicate
 from question_pipeline.gap_analyzer import find_content_gaps
 from question_pipeline.pipeline import run_question_pipeline
@@ -98,6 +103,55 @@ class TestContentFactory(unittest.TestCase):
             bedrock_caller=fake_bedrock,
         )
         self.assertEqual(manim_resp.model, "qwen.qwen3-coder-480b-a35b-v1:0")
+
+    def test_openrouter_models_and_strict_no_retry_circuit_breaker(self):
+        import os
+
+        reset_circuit_breaker()
+        old_provider = os.environ.get("LLM_PROVIDER")
+        os.environ["LLM_PROVIDER"] = "openrouter"
+        try:
+            calls = []
+
+            def fake_or(**kwargs):
+                calls.append(kwargs["model_id"])
+                return '{"ok": true}'
+
+            r_q = generate_text("q", "s", openrouter_api_key="sk-or-test", openrouter_caller=fake_or)
+            r_m = generate_text("m", "s", for_code=True, openrouter_api_key="sk-or-test", openrouter_caller=fake_or)
+            self.assertEqual(r_q.provider, "openrouter")
+            self.assertEqual(r_q.model, "qwen/qwen3-235b-a22b-2507")
+            self.assertEqual(r_m.model, "qwen/qwen3-coder")
+            self.assertEqual(len(calls), 2)
+
+            # Simulate missing key -> trips circuit breaker immediately (no retry!)
+            old_flag = os.environ.get("DISABLE_AWS_SECRET_LOOKUP")
+            os.environ["DISABLE_AWS_SECRET_LOOKUP"] = "true"
+            try:
+                with self.assertRaises(LLMCallBlockedError):
+                    generate_text("x", "s", openrouter_api_key="", openrouter_caller=fake_or)
+                # Second call must be blocked immediately without invoking caller
+                with self.assertRaises(LLMCallBlockedError):
+                    generate_text("y", "s", openrouter_api_key="sk-or-test", openrouter_caller=fake_or)
+                self.assertEqual(len(calls), 2)
+            finally:
+                if old_flag is None:
+                    os.environ.pop("DISABLE_AWS_SECRET_LOOKUP", None)
+                else:
+                    os.environ["DISABLE_AWS_SECRET_LOOKUP"] = old_flag
+        finally:
+            reset_circuit_breaker()
+            if old_provider is None:
+                os.environ.pop("LLM_PROVIDER", None)
+            else:
+                os.environ["LLM_PROVIDER"] = old_provider
+
+    def test_question_pipeline_defaults_to_zero_retries(self):
+        res = run_question_pipeline(
+            [{"topic_slug": "percentages", "archetype": "FOUNDATION", "elo_bucket": 950, "active_count": 10, "failure_rate": 0.3}],
+            max_per_gap=1,
+        )
+        self.assertEqual(res["max_verify_retries"], 0)
 
 
 if __name__ == "__main__":

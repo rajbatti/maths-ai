@@ -29,7 +29,7 @@ def render_and_mux_hls(
     vtt_path: str,
     output_dir: Path,
     dry_run: bool = True,
-    max_retries: int = 2,
+    max_retries: int = 0,
 ) -> RenderResult:
     work_dir = output_dir / topic_slug / f"slot-{slot_number}"
     work_dir.mkdir(parents=True, exist_ok=True)

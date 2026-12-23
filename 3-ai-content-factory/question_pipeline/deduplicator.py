@@ -1,8 +1,11 @@
 """
 Stage 4: Semantic Deduplication (Section 5.1).
-Computes vector embeddings (AWS Bedrock Titan Text Embeddings V2 1024-dim in production,
-or deterministic local hashing embeddings for offline dry-runs/tests) and rejects questions
-with cosine similarity > 0.88 against existing questions in the same topic.
+Supports:
+  - OpenRouter embeddings (`EMBEDDING_PROVIDER=openrouter`, default `openai/text-embedding-3-small`, 1024-dim)
+  - AWS Bedrock Titan Text Embeddings V2 (`EMBEDDING_PROVIDER=bedrock`, 1024-dim)
+  - Local deterministic hashing embeddings (`EMBEDDING_PROVIDER=local`, offline tests/dry-runs)
+
+Matches PostgreSQL pgvector column `VECTOR(1024)`. Single attempt only (no retry loops).
 """
 
 from __future__ import annotations
@@ -19,11 +22,52 @@ TITAN_MODEL_ID = "amazon.titan-embed-text-v2:0"
 TITAN_DIM = 1024
 
 
+def compute_openrouter_embedding(text: str, dimensions: int = TITAN_DIM) -> list[float]:
+    """Single-attempt OpenRouter embedding call (dimensions=1024 to match pgvector VECTOR(1024))."""
+    import httpx
+
+    from common.llm_router import (
+        DEFAULT_OPENROUTER_EMBED_MODEL,
+        OPENROUTER_BASE_URL,
+        _check_circuit,
+        _trip_circuit,
+        get_openrouter_api_key,
+    )
+
+    _check_circuit()
+    api_key = get_openrouter_api_key()
+    model = os.getenv("OPENROUTER_EMBEDDING_MODEL", DEFAULT_OPENROUTER_EMBED_MODEL)
+
+    resp = httpx.post(
+        f"{OPENROUTER_BASE_URL}/embeddings",
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://13-233-22-175.sslip.io",
+            "X-Title": "MathsAI Content Factory",
+        },
+        json={"model": model, "input": text, "dimensions": dimensions},
+        timeout=30.0,
+    )
+    if resp.status_code >= 400:
+        err_msg = f"OpenRouter Embeddings HTTP {resp.status_code}: {resp.text[:250]}"
+        if resp.status_code in (401, 402, 403, 404, 429):
+            _trip_circuit(err_msg)
+        raise RuntimeError(err_msg)
+    data = resp.json()
+    return [float(x) for x in data["data"][0]["embedding"]]
+
+
 def compute_bedrock_embedding(text: str, dimensions: int = TITAN_DIM, region: str | None = None) -> list[float]:
     """Calls Amazon Bedrock Titan Text Embeddings V2 (supports 256, 512, or 1024 dims)."""
     import boto3
+    from botocore.config import Config
 
-    client = boto3.client("bedrock-runtime", region_name=region or os.getenv("BEDROCK_REGION", "ap-south-1"))
+    client = boto3.client(
+        "bedrock-runtime",
+        region_name=region or os.getenv("BEDROCK_REGION", "ap-south-1"),
+        config=Config(retries={"max_attempts": 1}),
+    )
     resp = client.invoke_model(
         modelId=os.getenv("EMBEDDING_MODEL_ID", TITAN_MODEL_ID),
         contentType="application/json",
@@ -35,8 +79,11 @@ def compute_bedrock_embedding(text: str, dimensions: int = TITAN_DIM, region: st
 
 
 def compute_embedding(text: str, dim: int = EMBEDDING_DIM) -> list[float]:
-    """Uses Bedrock Titan V2 when EMBEDDING_PROVIDER=bedrock, else deterministic local hashing vector."""
-    if os.getenv("EMBEDDING_PROVIDER", "local").lower() == "bedrock":
+    """Dispatches to OpenRouter, Bedrock Titan V2, or local hashing vector."""
+    provider = os.getenv("EMBEDDING_PROVIDER", "local").lower()
+    if provider == "openrouter":
+        return compute_openrouter_embedding(text, dimensions=TITAN_DIM)
+    if provider == "bedrock":
         return compute_bedrock_embedding(text, dimensions=TITAN_DIM)
 
     tokens = re.findall(r"[a-z0-9]+", text.lower())

@@ -26,10 +26,9 @@ def build_manim_scene(script: VideoScript, previous_error: str | None = None) ->
     Uses Qwen3 Coder 480B (BEDROCK_MANIM_MODEL_ID) when LLM_PROVIDER=bedrock,
     otherwise emits a deterministic 1080x1920 vertical Manim template.
     """
-    if os.getenv("LLM_PROVIDER", "mock").lower() == "bedrock":
-        from common.llm_router import DEFAULT_BEDROCK_MANIM_MODEL, generate_with_bedrock
+    if os.getenv("LLM_PROVIDER", "mock").lower() in ("openrouter", "bedrock"):
+        from common.llm_router import generate_text
 
-        manim_model = os.getenv("BEDROCK_MANIM_MODEL_ID", DEFAULT_BEDROCK_MANIM_MODEL)
         sys_prompt = (
             "Write a valid Manim Community Python file defining class MathReel(Scene). "
             "Must ONLY import from manim, math, or numpy. "
@@ -41,10 +40,11 @@ def build_manim_scene(script: VideoScript, previous_error: str | None = None) ->
         beats_json = "\n".join(
             f"- {b.name} ({b.start_sec}-{b.end_sec}s): {b.narration}" for b in script.beats
         )
-        resp = generate_with_bedrock(
+        resp = generate_text(
             prompt=f"Title: {script.title}\nBeats:\n{beats_json}{err_note}",
             system_prompt=sys_prompt,
-            model_id=manim_model,
+            for_code=True,
+            json_mode=False,
         )
         code = resp.text.strip()
         if code.startswith("```"):
