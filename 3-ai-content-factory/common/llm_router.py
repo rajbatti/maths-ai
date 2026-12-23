@@ -147,7 +147,7 @@ def _call_openrouter_http(
             {"role": "user", "content": prompt},
         ],
         "temperature": 0.2,
-        "max_tokens": 2048,
+        "max_tokens": 3000,
     }
     if json_mode:
         body["response_format"] = {"type": "json_object"}

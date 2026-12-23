@@ -23,12 +23,12 @@ class GeneratedQuestionCandidate:
 
 
 SYSTEM_PROMPT = """You are a competitive mathematics question author.
-Return STRICT JSON with keys:
+Return ONLY a compact valid JSON object (no markdown fences, keep solutions concise, double-escape ALL LaTeX backslashes like \\\\frac and \\\\times):
 - question_latex (string)
 - options_json (object with keys "A", "B", "C", "D"; distractors must model common student mistakes)
 - correct_option ("A" | "B" | "C" | "D")
 - expected_answer_value (exact plain string printed by sympy_verification_code, e.g. "36")
-- solution_latex (step-by-step derivation)
+- solution_latex (concise 2-4 line step-by-step derivation)
 - shortcut_latex (10-second competitive exam shortcut)
 - sympy_verification_code (self-contained Python/SymPy script that prints ONLY expected_answer_value)
 """
@@ -130,13 +130,27 @@ def _mock_generate(
 
 
 def parse_llm_json(raw_json: str, topic_slug: str, archetype: str, elo_bucket: int) -> GeneratedQuestionCandidate:
+    import re
+
     cleaned = raw_json.strip()
     if cleaned.startswith("```"):
         cleaned = cleaned.split("\n", 1)[-1]
         if cleaned.endswith("```"):
             cleaned = cleaned.rsplit("```", 1)[0]
         cleaned = cleaned.strip()
-    data: dict[str, Any] = json.loads(cleaned)
+
+    # Extract outermost JSON object if extra prose surrounded it
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        cleaned = cleaned[start : end + 1]
+
+    try:
+        data: dict[str, Any] = json.loads(cleaned)
+    except json.JSONDecodeError:
+        # Repair unescaped LaTeX backslashes (e.g. \frac -> \\frac) without retrying the LLM
+        repaired = re.sub(r'\\(?!["\\/bfnrtu])', r"\\\\", cleaned)
+        data = json.loads(repaired, strict=False)
     return GeneratedQuestionCandidate(
         topic_slug=topic_slug,
         archetype=archetype,

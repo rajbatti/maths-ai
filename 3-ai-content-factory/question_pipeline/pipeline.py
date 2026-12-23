@@ -39,13 +39,21 @@ def run_question_pipeline(
             last_error: str | None = None
             verified_candidate = None
             for retry in range(max_retries + 1):
-                cand = generate_candidate(
-                    gap.topic_slug,
-                    gap.archetype,
-                    gap.elo_bucket,
-                    attempt=i + retry,
-                    previous_error=last_error,
-                )
+                try:
+                    cand = generate_candidate(
+                        gap.topic_slug,
+                        gap.archetype,
+                        gap.elo_bucket,
+                        attempt=i + retry,
+                        previous_error=last_error,
+                    )
+                except Exception as exc:
+                    from common.llm_router import LLMCallBlockedError
+
+                    if isinstance(exc, LLMCallBlockedError):
+                        raise
+                    last_error = f"LLM output parse/call error: {str(exc)[:200]}"
+                    continue
                 vres = verify_with_sympy(cand.sympy_verification_code, cand.expected_answer_value)
                 if vres.passed:
                     verified_candidate = cand
