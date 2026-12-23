@@ -4,6 +4,17 @@
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE EXTENSION IF NOT EXISTS vector;
 
+-- Section 3.3: Users (Google Sign-In accounts)
+CREATE TABLE IF NOT EXISTS users (
+    user_id       UUID PRIMARY KEY,
+    google_sub    TEXT UNIQUE,
+    email         TEXT UNIQUE NOT NULL,
+    name          TEXT NOT NULL,
+    avatar_url    TEXT,
+    created_at    TIMESTAMP NOT NULL DEFAULT NOW(),
+    last_login_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
 -- Section 3.3: Curriculum Roadmap & Progress (DAG)
 CREATE TABLE IF NOT EXISTS topics (
     topic_id        UUID PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -7,6 +7,7 @@ import {
   SubmitQuizResult,
   TelemetryEvent,
 } from '../types/models';
+import { AuthSession, getActiveBearerToken } from './auth';
 
 const DEFAULT_API =
   (Constants.expoConfig?.extra?.apiUrl as string | undefined) ?? 'http://localhost:8000';
@@ -17,10 +18,12 @@ async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 3000);
   try {
+    const token = getActiveBearerToken();
     const res = await fetch(`${API_BASE_URL}${path}`, {
       ...init,
       headers: {
         'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(init?.headers ?? {}),
       },
       signal: controller.signal,
@@ -86,6 +89,33 @@ export async function submitQuizAnswer(
       newly_unlocked_topics: [],
     };
   }
+}
+
+export async function exchangeGoogleToken(params: {
+  idToken?: string;
+  accessToken?: string;
+}): Promise<AuthSession> {
+  const data = await fetchJson<{
+    user_id: string;
+    email: string;
+    name: string;
+    avatar_url: string;
+    token: string;
+  }>('/v1/auth/google', {
+    method: 'POST',
+    body: JSON.stringify({
+      id_token: params.idToken,
+      access_token: params.accessToken,
+    }),
+  });
+  return {
+    user_id: data.user_id,
+    email: data.email,
+    name: data.name,
+    avatar_url: data.avatar_url,
+    token: data.token,
+    isGuest: false,
+  };
 }
 
 export async function flushTelemetryBatch(events: TelemetryEvent[]): Promise<boolean> {

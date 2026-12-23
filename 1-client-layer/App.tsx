@@ -5,8 +5,10 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { OFFLINE_DAILY_FEED, OFFLINE_ROADMAP } from './src/data/fallbackData';
 import { DailyFeedScreen } from './src/screens/DailyFeedScreen';
+import { LoginScreen } from './src/screens/LoginScreen';
 import { RoadmapScreen } from './src/screens/RoadmapScreen';
 import { getDailyFeed, getRoadmap } from './src/services/api';
+import { AuthSession, clearSession, loadSession } from './src/services/auth';
 import {
   cacheDailyMix,
   getQueuedTelemetryCount,
@@ -16,10 +18,11 @@ import {
 import { colors, radius, shadows, spacing } from './src/theme/tokens';
 import { DailyFeedResponse, RoadmapResponse } from './src/types/models';
 
-const USER_ID = 'usr_demo';
 type Tab = 'FEED' | 'ROADMAP';
 
 export default function App() {
+  const [authReady, setAuthReady] = useState(false);
+  const [session, setSession] = useState<AuthSession | null>(null);
   const [tab, setTab] = useState<Tab>('FEED');
   const [roadmap, setRoadmap] = useState<RoadmapResponse>(OFFLINE_ROADMAP);
   const [feed, setFeed] = useState<DailyFeedResponse>(OFFLINE_DAILY_FEED);
@@ -29,11 +32,21 @@ export default function App() {
   const [queuedCount, setQueuedCount] = useState(0);
   const [syncLabel, setSyncLabel] = useState<string | null>(null);
 
+  const userId = session?.user_id ?? 'usr_demo';
+
+  useEffect(() => {
+    loadSession().then((saved) => {
+      if (saved) setSession(saved);
+      setAuthReady(true);
+    });
+  }, []);
+
   const loadData = useCallback(async () => {
+    if (!session) return;
     const cached = readCachedDailyMix();
     if (cached) setFeed(cached);
 
-    const [rmRes, feedRes] = await Promise.all([getRoadmap(USER_ID), getDailyFeed(USER_ID)]);
+    const [rmRes, feedRes] = await Promise.all([getRoadmap(session.user_id), getDailyFeed(session.user_id)]);
     setRoadmap(rmRes.data);
     setFeed(feedRes.data);
     setIsOffline(rmRes.offline || feedRes.offline);
@@ -42,7 +55,7 @@ export default function App() {
     const activeNode = rmRes.data.topics.find((t) => t.slug === rmRes.data.active_topic_slug);
     if (activeNode) setElo(Math.round(activeNode.elo_rating));
     setQueuedCount(getQueuedTelemetryCount());
-  }, []);
+  }, [session]);
 
   useEffect(() => {
     loadData();
@@ -54,6 +67,32 @@ export default function App() {
     setSyncLabel(res.flushed > 0 ? `Synced ${res.flushed}` : 'All synced');
     setTimeout(() => setSyncLabel(null), 1800);
   };
+
+  const handleSignOut = async () => {
+    await clearSession();
+    setSession(null);
+  };
+
+  if (!authReady) {
+    return (
+      <SafeAreaProvider>
+        <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+          <StatusBar style="light" />
+        </SafeAreaView>
+      </SafeAreaProvider>
+    );
+  }
+
+  if (!session) {
+    return (
+      <SafeAreaProvider>
+        <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+          <StatusBar style="light" />
+          <LoginScreen onSignedIn={setSession} />
+        </SafeAreaView>
+      </SafeAreaProvider>
+    );
+  }
 
   return (
     <SafeAreaProvider>
@@ -94,6 +133,9 @@ export default function App() {
               />
               {queuedCount > 0 ? <Text style={styles.syncCount}>{queuedCount}</Text> : null}
             </TouchableOpacity>
+            <TouchableOpacity style={styles.syncPill} onPress={handleSignOut} activeOpacity={0.8}>
+              <Ionicons name="log-out-outline" size={15} color={colors.textMuted} />
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -101,7 +143,7 @@ export default function App() {
           {tab === 'FEED' ? (
             <DailyFeedScreen
               feed={feed}
-              userId={USER_ID}
+              userId={userId}
               onTelemetryQueued={() => setQueuedCount(getQueuedTelemetryCount())}
               onEloUpdated={(newElo) => {
                 setElo(Math.round(newElo));

@@ -26,10 +26,12 @@ const SUPERSCRIPTS: Record<string, string> = {
 function formatLatexForNative(input: string): string {
   return input
     .replace(/\$/g, '')
+    .replace(/\\\(|\\\)/g, '')
+    .replace(/\\\\/g, '\n')
     .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, '($1)/($2)')
     .replace(/\\times/g, '×')
     .replace(/\\div/g, '÷')
-    .replace(/\\implies/g, '⇒')
+    .replace(/\\Rightarrow|\\implies/g, '⇒')
     .replace(/\\rightarrow|\\to/g, '→')
     .replace(/\\pmod\s*\{?([^}\s]+)\}?/g, ' (mod $1)')
     .replace(/\\bmod/g, 'mod')
@@ -44,6 +46,7 @@ function formatLatexForNative(input: string): string {
         .map((ch) => SUPERSCRIPTS[ch] ?? ch)
         .join('')
     )
+    .replace(/[ \t]+/g, ' ')
     .trim();
 }
 

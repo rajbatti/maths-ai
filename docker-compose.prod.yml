@@ -60,6 +60,8 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-*}
       AWS_REGION: ${AWS_REGION:-ap-south-1}
       CDN_BASE_URL: ${CDN_BASE_URL:-}
+      GOOGLE_CLIENT_IDS: ${GOOGLE_CLIENT_IDS:-}
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-env-prod}
     depends_on:
       postgres:
         condition: service_healthy

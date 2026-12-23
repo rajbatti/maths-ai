@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.database import store
-from app.routers import feed, quiz, roadmap, telemetry
+from app.routers import auth, feed, quiz, roadmap, telemetry
 
 app = FastAPI(
     title="Competitive Math AI — Real-Time API & Adaptive Engine",
@@ -23,6 +23,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth.router)
 app.include_router(roadmap.router)
 app.include_router(quiz.router)
 app.include_router(feed.router)
