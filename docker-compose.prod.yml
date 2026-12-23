@@ -1,5 +1,5 @@
 # Production Docker Compose for EC2 t4g.small (ARM64, 2 vCPU / 2 GB RAM + 2 GB swap)
-# Stays well within the $200 / 6-month AWS credit plan.
+# Uses direct S3 for video/telemetry storage (no CloudFront yet).
 services:
   postgres:
     image: pgvector/pgvector:pg16
@@ -73,6 +73,24 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
+
+  analytics:
+    build:
+      context: ./4-analytics-engine
+    container_name: mathsai-analytics
+    restart: unless-stopped
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      TELEMETRY_STREAM_KEY: mathsai:telemetry:events
+      WAREHOUSE_BACKEND: s3
+      S3_VIDEO_BUCKET: ${S3_VIDEO_BUCKET:-}
+      AWS_REGION: ${AWS_REGION:-ap-south-1}
+      CONSUMER_POLL_SECONDS: "15"
+    depends_on:
+      redis:
+        condition: service_healthy
+    mem_limit: 160m
+    command: ["python3", "-m", "jobs.run_analytics", "--job", "consumer"]
 
   caddy:
     image: caddy:2-alpine
