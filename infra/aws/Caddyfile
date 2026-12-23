@@ -1,7 +1,7 @@
-# Default HTTP proxy for direct EC2 IP access (free, zero ALB cost).
-# Once you point a domain (e.g. api.yourdomain.com) to this EC2 IP, replace `:80`
-# with `api.yourdomain.com` and Caddy will provision Let's Encrypt HTTPS automatically.
-:80 {
+# Automatic Let's Encrypt HTTPS via free sslip.io DNS (zero ALB cost, zero domain cost).
+# When you buy a real domain (e.g. api.mathsai.in), simply replace 13-233-22-175.sslip.io
+# with your domain name and redeploy.
+13-233-22-175.sslip.io {
     encode gzip
     reverse_proxy api:8000
 

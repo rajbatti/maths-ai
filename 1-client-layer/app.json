@@ -18,19 +18,11 @@
     },
     "plugins": [
       "expo-sqlite",
-      [
-        "expo-build-properties",
-        {
-          "android": {
-            "usesCleartextTraffic": true
-          }
-        }
-      ],
       "expo-asset",
       "expo-font"
     ],
     "extra": {
-      "apiUrl": "http://localhost:8000",
+      "apiUrl": "https://13-233-22-175.sslip.io",
       "eas": {
         "projectId": "7c169045-e99b-4acf-b48e-db758971636b"
       }
